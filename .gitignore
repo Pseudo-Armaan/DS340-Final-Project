@@ -225,3 +225,14 @@ data/*
 .venv/
 .DS_Store
 .vscode/
+
+# keeps the 10-20gb of FAERS data + api answers + MedDRA files off github
+data/raw/
+data/*.duckdb
+data/*.csv
+data/*.jsonl
+data/srlc/
+data/prac/
+data/meddra/
+results/milestone/
+__pycache__/
