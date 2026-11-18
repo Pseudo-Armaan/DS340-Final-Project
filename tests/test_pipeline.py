@@ -1,0 +1,262 @@
+"""
+Smoke tests on fake data: checks every step after the DuckDB counting works
+end to end, without internet, an API key, or the real FAERS files.
+
+    python tests/test_pipeline.py
+
+What it does:
+  1. unit checks for drug cleaning, side effect matching, and PRAC dates
+  2. FDA + EMA extraction with a fake LLM that returns canned JSON
+  3. a fake pair_month table (60 drugs x 25 side effects x 135 months) with a few
+     planted "real" side effects whose reports rise before their label change
+  4. the full milestone analysis on it, writing plots and tables to outputs/test_milestone/
+"""
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src import config  # noqa: E402
+
+# Point every data path at a temporary folder so the test never touches real data.
+TMP = Path(tempfile.mkdtemp())
+config.RXNORM_CACHE = TMP / "rxnorm_map.csv"
+config.LLM_CACHE = TMP / "llm_cache.jsonl"
+
+from src.answer_key_ema import extract_ema, meeting_end_date  # noqa: E402
+from src.answer_key_fda import extract_fda  # noqa: E402
+from src.evaluate_baselines import alarm_onsets, lead_times  # noqa: E402
+from src.handcheck import make_sample  # noqa: E402
+from src.llm_extract import LLM, parse_json_list  # noqa: E402
+from src.milestone_report import plot_example, plot_sweep, run_level, write_readme  # noqa: E402
+from src.rxnorm_map import clean_drug_string, strip_salts  # noqa: E402
+from src.signals import add_disproportionality  # noqa: E402
+from src.targets import add_label_targets, add_signal_target  # noqa: E402
+from src.term_matching import TermMatcher, add_matches, to_level_rows  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# 1. Unit checks
+# ---------------------------------------------------------------------------
+def test_units():
+    assert clean_drug_string("LIPITOR 20MG TABS") == "LIPITOR"
+    assert clean_drug_string("atorvastatin calcium (generic)") == "ATORVASTATIN CALCIUM"
+    assert strip_salts("ATORVASTATIN CALCIUM") == "ATORVASTATIN"
+    assert clean_drug_string("Hydrocodone/APAP 5 mg/325 mg") == "HYDROCODONE / APAP"
+    assert clean_drug_string("METFORMIN HCL ER 500 MG") == "METFORMIN HCL"
+
+    m = TermMatcher(pd.DataFrame({
+        "term_name": ["HEPATOTOXICITY", "LIVER INJURY", "PANCREATITIS", "ACUTE PANCREATITIS",
+                      "STEVENS-JOHNSON SYNDROME"],
+        "pt_name": ["HEPATOTOXICITY", "DRUG-INDUCED LIVER INJURY", "PANCREATITIS",
+                    "PANCREATITIS ACUTE", "STEVENS-JOHNSON SYNDROME"]}))
+    assert m.match("", "Liver injury")[0] == "DRUG-INDUCED LIVER INJURY"
+    assert m.match("", "risk of pancreatitis") == ("PANCREATITIS", "exact_clean")
+    assert m.match("", "Stevens Johnson syndrom")[1] == "fuzzy"
+    assert m.match("", "hair loss") == ("", "none")
+
+    assert meeting_end_date("prac-recommendations-signals-adopted-28-31-october-2024-prac_en.pdf") \
+        == pd.Timestamp(2024, 10, 31)
+    assert meeting_end_date("Adopted at the 31 October - 3 November 2022 PRAC meeting") \
+        == pd.Timestamp(2022, 11, 3)
+
+    assert parse_json_list('Here you go:\n[{"side_effect": "x"}]') == [{"side_effect": "x"}]
+    assert parse_json_list("no json") == []
+    print("units ok")
+
+
+# ---------------------------------------------------------------------------
+# 2. Extraction with a fake LLM
+# ---------------------------------------------------------------------------
+class FakeClient:
+    """Mimics anthropic.Anthropic().messages.create() with canned answers."""
+
+    class _Msg:
+        def __init__(self, text):
+            self.content = [type("B", (), {"type": "text", "text": text})()]
+
+    def __init__(self):
+        self.messages = self
+        self.calls = 0
+
+    def create(self, model, max_tokens, messages):
+        self.calls += 1
+        p = messages[0]["content"]
+        if "PRAC" in p:
+            return self._Msg(json.dumps([
+                {"substances": ["drug07"], "signal": "Pancreatitis", "meddra_pt": "PANCREATITIS",
+                 "label_update": True},
+                {"substances": ["drug08"], "signal": "Headache", "meddra_pt": "HEADACHE",
+                 "label_update": False}]))
+        return self._Msg(json.dumps([
+            {"side_effect": "liver injury", "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True},
+            {"side_effect": "rewording", "meddra_pt": "", "is_new_risk": False}]))
+
+
+def test_extraction():
+    client = FakeClient()
+    llm = LLM(client=client)
+    srlc = pd.DataFrame({"drug_text": ["drug03"], "section": ["WARNINGS AND PRECAUTIONS"],
+                         "label_date": [pd.Timestamp(2019, 5, 10)], "source_text": ["New hepatotoxicity..."],
+                         "source_file": ["srlc_2019.csv"]})
+    fda = extract_fda(llm, srlc)
+    assert len(fda) == 1 and fda.iloc[0]["side_effect_text"] == "liver injury"
+
+    ema = extract_ema(llm, docs=[("prac-recommendations-signals-adopted-8-11-june-2020-prac_en.pdf",
+                                  "Signal of pancreatitis with drug07 ...")])
+    assert len(ema) == 1 and ema.iloc[0]["label_date"] == pd.Timestamp(2020, 6, 11)
+
+    # The cache means a second run makes no new API calls.
+    n = client.calls
+    extract_fda(LLM(client=client), srlc)
+    assert client.calls == n, "cache not used"
+
+    # Drug matching offline from a tiny RxNorm cache, then MedDRA levels.
+    pd.DataFrame({"drug_string": ["DRUG03", "DRUG07"], "ingredient": ["DRUG03", "DRUG07"],
+                  "rxcui": ["1", "2"]}).to_csv(config.RXNORM_CACHE, index=False)
+    meddra = {
+        "term_pt": pd.DataFrame({"term_name": ["DRUG-INDUCED LIVER INJURY", "PANCREATITIS"],
+                                 "pt_name": ["DRUG-INDUCED LIVER INJURY", "PANCREATITIS"]}),
+        "pt_hlt": pd.DataFrame({"pt_name": ["DRUG-INDUCED LIVER INJURY", "PANCREATITIS"],
+                                "hlt_name": ["HEPATIC INJURIES", "ACUTE AND CHRONIC PANCREATITIS"]}),
+        "pt_smq": pd.DataFrame({"pt_name": ["DRUG-INDUCED LIVER INJURY", "DRUG-INDUCED LIVER INJURY"],
+                                "smq_name": ["DRUG RELATED HEPATIC DISORDERS", "LIVER RELATED INVESTIGATIONS"]}),
+    }
+    key = add_matches(pd.concat([fda, ema]), TermMatcher(meddra["term_pt"]), meddra, online=False)
+    assert (key["ingredient"] != "").all() and (key["pt"] != "").all()
+    lv = to_level_rows(key, ["PT", "HLT", "SMQ"])
+    assert set(lv["level"]) == {"PT", "HLT", "SMQ"} and (lv["level"] == "SMQ").sum() == 2
+    assert len(make_sample(key, n=2)) == 2
+    print("extraction ok")
+
+
+# ---------------------------------------------------------------------------
+# 3. Fake pair_month data with planted true side effects
+# ---------------------------------------------------------------------------
+def fake_pair_month(seed=0, n_drugs=60, n_events=25):
+    rng = np.random.default_rng(seed)
+    months = pd.date_range(config.FIRST_MONTH, config.LAST_MONTH, freq="MS")
+    T = len(months)
+    drugs = [f"DRUG{i:02d}" for i in range(n_drugs)]
+    events = [f"EVENT{j:02d}" for j in range(n_events)]
+
+    # Each drug and event has a background reporting rate; cases pile up over time.
+    drug_rate = rng.uniform(5, 60, n_drugs)
+    event_share = rng.dirichlet(np.ones(n_events) * 2)
+    t = np.arange(T)
+
+    # Planted signals: from `start`, reports of this pair grow fast; label comes `lag` months later.
+    planted = []
+    for k in range(40):
+        i, j = rng.integers(n_drugs), rng.integers(n_events)
+        start = rng.integers(30, T - 40)
+        lag = int(rng.integers(6, 30))
+        planted.append((i, j, start, start + lag))
+
+    monthly = drug_rate[:, None, None] * event_share[None, :, None] * np.ones(T)[None, None, :]
+    for i, j, start, _ in planted:
+        monthly[i, j, start:] *= 1 + 0.6 * (t[start:] - start)
+    new_cases = rng.poisson(monthly * 0.3)
+    a = new_cases.cumsum(axis=2)                                     # cumulative cases
+
+    # Cases have ~1.6 side effects each. "Other drugs" add 1.5x as many cases again,
+    # with the same mix of side effects, so an ordinary pair has PRR close to 1.
+    drug_n = a.sum(axis=1) / 1.6
+    other = 1.5 * drug_n.sum(axis=0)
+    event_n = a.sum(axis=0) + event_share[:, None] * other[None, :] * 1.6
+    total_n = drug_n.sum(axis=0) + other
+
+    I, J, M = np.meshgrid(np.arange(n_drugs), np.arange(n_events), np.arange(T), indexing="ij")
+    pm = pd.DataFrame({
+        "ingredient": np.array(drugs)[I.ravel()], "level": "PT", "event": np.array(events)[J.ravel()],
+        "month": months[M.ravel()], "a": a.ravel(),
+        "drug_n": np.ceil(drug_n[I.ravel(), M.ravel()]).astype(int),
+        "event_n": np.ceil(event_n[J.ravel(), M.ravel()]).astype(int),
+        "total_n": np.ceil(total_n[M.ravel()]).astype(int),
+    })
+    pm["event_n"] = np.maximum(pm["event_n"], pm["a"])
+    pm["drug_n"] = np.maximum(pm["drug_n"], pm["a"])
+    pm = pm[pm["a"] > 0]
+    pm["a_serious"] = (pm["a"] * 0.4).astype(int)
+    pm["a_hp"] = (pm["a"] * 0.5).astype(int)
+    pm["a_consumer"] = pm["a"] - pm["a_hp"]
+
+    rows = []
+    for k, (i, j, _, lab) in enumerate(planted):
+        if lab < T and months[lab].year >= config.LABEL_START_YEAR:
+            rows.append({"regulator": "FDA" if k % 2 == 0 else "EMA", "ingredient": drugs[i],
+                         "level": "PT", "event": events[j], "label_month": months[lab]})
+    key_levels = (pd.DataFrame(rows).groupby(["regulator", "ingredient", "level", "event"], as_index=False)
+                  ["label_month"].min())
+    return pm.reset_index(drop=True), key_levels
+
+
+# ---------------------------------------------------------------------------
+# 4. Analysis checks
+# ---------------------------------------------------------------------------
+def test_targets_and_warnings():
+    months = pd.date_range("2014-01-01", "2016-12-01", freq="MS")
+    df = pd.DataFrame({"ingredient": "D", "level": "PT", "event": "E", "month": months,
+                       "a": 5, "drug_n": 100, "event_n": 50, "total_n": 10000})
+    df["signal"] = df["month"] >= "2016-03-01"
+    s = add_signal_target(df)
+    # Feb 2015 is 13 months before Mar 2016 -> 0; Mar 2015 is 12 months before -> 1.
+    assert s.loc[s["month"] == "2015-02-01", "y_signal"].item() == 0
+    assert s.loc[s["month"] == "2015-03-01", "y_signal"].item() == 1
+    assert np.isnan(s.loc[s["month"] == "2016-03-01", "y_signal"].item())      # already a signal
+    assert np.isnan(s.loc[s["month"] == "2014-06-01", "y_signal"].item())      # warm-up period
+
+    key = pd.DataFrame({"regulator": ["FDA"], "ingredient": ["D"], "level": ["PT"], "event": ["E"],
+                        "label_month": [pd.Timestamp("2016-06-01")]})
+    lab = add_label_targets(s, key)
+    assert lab.loc[lab["month"] == "2016-05-01", "y_label_FDA"].item() == 1
+    assert np.isnan(lab.loc[lab["month"] == "2016-06-01", "y_label_FDA"].item())   # already labeled
+
+    onset = alarm_onsets(lab, lab["signal"])
+    assert onset.sum() == 1 and lab.loc[onset, "month"].item() == pd.Timestamp("2016-03-01")
+    lt = lead_times(lab, lab["signal"], key)
+    assert lt["lead"].item() == 3                                    # Mar 2016 -> Jun 2016
+    print("targets and warnings ok")
+
+
+def test_full_report():
+    pm, key_levels = fake_pair_month()
+    print(f"fake data: {len(pm):,} rows, {len(key_levels)} planted label changes")
+    res = run_level(pm, key_levels, "PT")
+
+    out = config.ROOT / "outputs" / "test_milestone"
+    out.mkdir(parents=True, exist_ok=True)
+    plot_sweep(res["rule_sweep"], out / "lead_vs_false_alarms.png")
+    example = plot_example(res["df"], key_levels, out)
+    tables = {k: res[k] for k in ["splits", "auprc", "rule_sweep", "target_precision"]}
+    write_readme(out, tables, example)
+
+    sweep = res["rule_sweep"]
+    prr2 = sweep[(sweep["rule"] == "PRR") & (sweep["cutoff"] == 2.0) & (sweep["regulator"] == "ANY")].iloc[0]
+    print(sweep[["regulator", "rule", "cutoff", "catch_rate", "median_lead_months",
+                 "warning_precision", "false_alarms_per_drug_year"]].head(10).to_string(index=False))
+    auprc = res["auprc"].groupby(["target", "score"])["auprc"].mean().unstack()
+    print(auprc.round(3).to_string())
+
+    # The planted pairs should mostly be caught, with a real lead time.
+    assert prr2["catch_rate"] > 0.3, prr2
+    assert prr2["median_lead_months"] >= 1
+    # PRR lower bound should rank planted label changes far better than chance.
+    base = res["auprc"].query("target == 'y_label_ANY' and score == 'prr_lo'")
+    assert (base["auprc"] > base["base_rate"] * 3).all()
+    assert (out / "lead_vs_false_alarms.png").exists() and (out / "README.md").exists()
+    print(f"report ok -> {out}")
+
+
+if __name__ == "__main__":
+    test_units()
+    test_extraction()
+    test_targets_and_warnings()
+    test_full_report()
+    print("\nALL TESTS PASSED")
