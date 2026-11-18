@@ -86,6 +86,8 @@ def extract_ema(llm: LLM | None = None, docs: list[tuple[str, str]] | None = Non
             for it in llm.ask_json_list(PRAC_PROMPT.format(text=chunk)):
                 if not it.get("label_update"):
                     continue                       # only signals that changed the label
+                if it.get("is_adverse_reaction") is False:
+                    continue                       # e.g. lab test interference: not a side effect
                 subs = it.get("substances") or []
                 if isinstance(subs, str):
                     subs = [subs]

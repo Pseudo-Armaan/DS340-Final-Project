@@ -28,9 +28,11 @@ from src import config  # noqa: E402
 TMP = Path(tempfile.mkdtemp())
 config.RXNORM_CACHE = TMP / "rxnorm_map.csv"
 config.LLM_CACHE = TMP / "llm_cache.jsonl"
+config.SRLC_DIR = TMP / "srlc"
 
 from src.answer_key_ema import extract_ema, meeting_end_date  # noqa: E402
-from src.answer_key_fda import extract_fda  # noqa: E402
+from src.answer_key_fda import chunk_in_range, extract_fda  # noqa: E402
+from src.srlc_pages import html_to_text, read_srlc_list  # noqa: E402
 from src.evaluate_baselines import alarm_onsets, lead_times  # noqa: E402
 from src.handcheck import make_sample  # noqa: E402
 from src.llm_extract import LLM, parse_json_list  # noqa: E402
@@ -50,6 +52,17 @@ def test_units():
     assert strip_salts("ATORVASTATIN CALCIUM") == "ATORVASTATIN"
     assert clean_drug_string("Hydrocodone/APAP 5 mg/325 mg") == "HYDROCODONE / APAP"
     assert clean_drug_string("METFORMIN HCL ER 500 MG") == "METFORMIN HCL"
+    # Combination products: SrLC uses ";", FAERS uses "\\"
+    assert clean_drug_string("METFORMIN HYDROCHLORIDE; PIOGLITAZONE HYDROCHLORIDE") == \
+        "METFORMIN HYDROCHLORIDE / PIOGLITAZONE HYDROCHLORIDE"
+    assert clean_drug_string("HYDROCODONE BITARTRATE\\ACETAMINOPHEN") == "HYDROCODONE BITARTRATE / ACETAMINOPHEN"
+
+    # SrLC pages: underlined = new text, struck = removed, scripts dropped
+    t = html_to_text("<html><script>x=1</script><h3>Warnings and Precautions</h3>"
+                     "<p>Old risk. <u>Pancreatitis has been reported.</u> <s>Gone.</s></p></html>")
+    assert "[NEW: Pancreatitis has been reported.]" in t and "[REMOVED: Gone.]" in t and "x=1" not in t
+    assert chunk_in_range("changed 05/10/2019") and not chunk_in_range("changed 05/10/2026")
+    assert chunk_in_range("no dates here")
 
     m = TermMatcher(pd.DataFrame({
         "term_name": ["HEPATOTOXICITY", "LIVER INJURY", "PANCREATITIS", "ACUTE PANCREATITIS",
@@ -75,38 +88,47 @@ def test_units():
 # 2. Extraction with a fake LLM
 # ---------------------------------------------------------------------------
 class FakeClient:
-    """Mimics anthropic.Anthropic().messages.create() with canned answers."""
+    """Mimics openai.OpenAI().responses.create() with canned answers."""
 
     class _Msg:
         def __init__(self, text):
-            self.content = [type("B", (), {"type": "text", "text": text})()]
+            self.output_text = text
 
     def __init__(self):
-        self.messages = self
+        self.responses = self
         self.calls = 0
 
-    def create(self, model, max_tokens, messages):
+    def create(self, model, instructions, input, max_output_tokens):
         self.calls += 1
-        p = messages[0]["content"]
+        p = input
         if "PRAC" in p:
             return self._Msg(json.dumps([
                 {"substances": ["drug07"], "signal": "Pancreatitis", "meddra_pt": "PANCREATITIS",
                  "label_update": True},
                 {"substances": ["drug08"], "signal": "Headache", "meddra_pt": "HEADACHE",
-                 "label_update": False}]))
+                 "label_update": False},
+                {"substances": ["drug09"], "signal": "Assay interference", "meddra_pt": "",
+                 "label_update": True, "is_adverse_reaction": False}]))
         return self._Msg(json.dumps([
-            {"side_effect": "liver injury", "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True},
-            {"side_effect": "rewording", "meddra_pt": "", "is_new_risk": False}]))
+            {"date": "05/10/2019", "section": "Warnings and Precautions", "side_effect": "liver injury",
+             "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True},
+            {"date": "05/10/2019", "section": "Warnings and Precautions", "side_effect": "rewording",
+             "meddra_pt": "", "is_new_risk": False},
+            {"date": "03/01/2026", "section": "Adverse Reactions", "side_effect": "too late",
+             "meddra_pt": "HEADACHE", "is_new_risk": True},
+            {"date": "05/10/2019", "section": "Use in Specific Populations", "side_effect": "wrong section",
+             "meddra_pt": "HEADACHE", "is_new_risk": True}]))
 
 
 def test_extraction():
     client = FakeClient()
     llm = LLM(client=client)
-    srlc = pd.DataFrame({"drug_text": ["drug03"], "section": ["WARNINGS AND PRECAUTIONS"],
-                         "label_date": [pd.Timestamp(2019, 5, 10)], "source_text": ["New hepatotoxicity..."],
-                         "source_file": ["srlc_2019.csv"]})
-    fda = extract_fda(llm, srlc)
-    assert len(fda) == 1 and fda.iloc[0]["side_effect_text"] == "liver injury"
+    pages = pd.DataFrame({"drug_id": ["1"], "drug_name": ["BRANDX"], "active_ingredient": ["drug03"],
+                          "page_text": ["05/10/2019 Warnings and Precautions [NEW: hepatotoxicity]"]})
+    fda = extract_fda(llm, pages)
+    # Only the 2019, safety-section, new-risk item survives the filters.
+    assert len(fda) == 1 and fda.iloc[0]["side_effect_text"] == "liver injury", fda
+    assert fda.iloc[0]["label_date"] == pd.Timestamp(2019, 5, 10)
 
     ema = extract_ema(llm, docs=[("prac-recommendations-signals-adopted-8-11-june-2020-prac_en.pdf",
                                   "Signal of pancreatitis with drug07 ...")])
@@ -114,7 +136,7 @@ def test_extraction():
 
     # The cache means a second run makes no new API calls.
     n = client.calls
-    extract_fda(LLM(client=client), srlc)
+    extract_fda(LLM(client=client), pages)
     assert client.calls == n, "cache not used"
 
     # Drug matching offline from a tiny RxNorm cache, then MedDRA levels.
@@ -254,7 +276,32 @@ def test_full_report():
     print(f"report ok -> {out}")
 
 
+def test_real_files():
+    """Checks on the real SrLC CSV and PRAC PDF, if they are in tests/real_files/."""
+    import shutil
+    real = Path(__file__).parent / "real_files"
+    csvs, pdfs = sorted(real.glob("*.csv")), sorted(real.glob("*.pdf"))
+    if not csvs and not pdfs:
+        print("real files: none in tests/real_files/, skipped")
+        return
+    if csvs:
+        config.SRLC_DIR.mkdir(parents=True, exist_ok=True)
+        for f in csvs:
+            shutil.copy(f, config.SRLC_DIR / f.name)
+        drugs = read_srlc_list()
+        assert len(drugs) > 0 and drugs["drug_id"].str.isdigit().all()
+        print(f"real SrLC: {len(drugs)} drug pages, e.g. {drugs.iloc[0]['drug_name']} -> {drugs.iloc[0]['link'][-30:]}")
+    for f in pdfs:
+        from src.answer_key_ema import chunks, meeting_end_date, pdf_text
+        text = pdf_text(f)
+        date = meeting_end_date(f.name) or meeting_end_date(text[:3000])
+        assert date is not None and len(text) > 1000
+        print(f"real PRAC: {f.name[:60]}... -> meeting {date.date()}, "
+              f"{len(text):,} chars, {len(chunks(text))} chunks")
+
+
 if __name__ == "__main__":
+    test_real_files()
     test_units()
     test_extraction()
     test_targets_and_warnings()

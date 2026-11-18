@@ -1,118 +1,93 @@
 """
-Step 6a: FDA answer key from SrLC (Drug Safety-related Labeling Changes).
+Step 6a-2: FDA answer key from the SrLC drug pages.
 
 How to get the data (by hand, once):
-  1. Go to https://www.accessdata.fda.gov/scripts/cder/safetylabelingchanges/
-  2. Use "Search Labeling by Date Range", one year at a time, 2016 to 2023.
-  3. Export / save each result as .csv or .xlsx into data/srlc/.
+  1. On the SrLC site, use "Date Search", one year at a time (2016 to 2023), with the
+     sections Boxed Warning, Contraindications, Warnings and Precautions, Adverse Reactions.
+  2. Export each result as CSV into data/srlc/ (e.g. srlc_2016.csv).
+  3. Run `python -m src.srlc_pages` to download each drug's page.
 
-SrLC export columns have changed over time, so this loader finds columns by
-keywords (drug name, active ingredient, date, section, change text). If it
-can't find a text column it stops and prints the columns it saw, so you can
-add the right name to COLUMN_HINTS.
+Each drug's page lists its safety label changes by date and section, with new text
+underlined (we turn that into [NEW: ...]). The LLM reads the page and returns every
+side effect that was newly added, with its date and section. We then keep only:
+  - dates from 2016 to 2023
+  - the four safety sections (Boxed Warning, Contraindications, Warnings and
+    Precautions, Adverse Reactions)
 
-Output: a DataFrame, one row per (label change, new side effect):
+Long pages are split into overlapping chunks. Chunks with no 2016-2023 date in them
+are skipped, which saves API cost on drugs with long histories.
+
+Output: a DataFrame, one row per (drug, date, new side effect):
     regulator, source_file, drug_text, section, label_date, side_effect_text,
     meddra_guess, is_new_risk, source_text
 """
 
+import re
+
 import pandas as pd
 
 from src import config
-from src.llm_extract import FDA_PROMPT, LLM
+from src.llm_extract import FDA_PAGE_PROMPT, LLM
+from src.srlc_pages import load_page_texts, read_srlc_list
 
-# Keywords used to find each column (first match wins, case-insensitive).
-COLUMN_HINTS = {
-    "drug": ["drug name", "trade name", "brand", "drug"],
-    "active": ["active ingredient", "ingredient", "active"],
-    "date": ["approval date", "date"],
-    "section": ["section", "labeling section"],
-    "text": ["change", "text", "labeling", "description", "summary"],
-}
+SAFETY_SECTIONS = ["BOXED WARNING", "CONTRAINDICATION", "WARNINGS AND PRECAUTIONS", "ADVERSE REACTION"]
 
-# The sections that describe safety risks (others, like "Use in Specific Populations", are skipped).
-SAFETY_SECTIONS = ["BOXED WARNING", "WARNING", "PRECAUTION", "ADVERSE REACTION", "CONTRAINDICATION"]
-
-
-def _find(cols: list[str], hints: list[str], taken: set[str]) -> str | None:
-    for h in hints:
-        for c in cols:
-            if c not in taken and h in c.lower():
-                return c
-    return None
-
-
-def read_srlc_files() -> pd.DataFrame:
-    """Read every export in data/srlc/ into one table with standard column names."""
-    files = sorted(list(config.SRLC_DIR.glob("*.csv")) + list(config.SRLC_DIR.glob("*.xlsx")))
-    if not files:
-        raise FileNotFoundError(f"No SrLC exports in {config.SRLC_DIR}. See the top of this file.")
-
-    frames = []
-    for f in files:
-        df = pd.read_excel(f, dtype=str) if f.suffix == ".xlsx" else pd.read_csv(f, dtype=str)
-        cols, taken, found = list(df.columns), set(), {}
-        for std, hints in COLUMN_HINTS.items():
-            c = _find(cols, hints, taken)
-            if c:
-                found[std] = c
-                taken.add(c)
-        if "text" not in found or "date" not in found:
-            raise ValueError(f"{f.name}: can't find text/date columns. Columns are: {cols}. "
-                             f"Add the right names to COLUMN_HINTS.")
-        out = pd.DataFrame({
-            "drug_text": df[found["active"]] if "active" in found else df.get(found.get("drug")),
-            "brand_text": df[found["drug"]] if "drug" in found else None,
-            "label_date": pd.to_datetime(df[found["date"]], errors="coerce"),
-            "section": df[found["section"]] if "section" in found else "",
-            "source_text": df[found["text"]].fillna(""),
-        })
-        out["source_file"] = f.name
-        frames.append(out)
-
-    srlc = pd.concat(frames, ignore_index=True)
-    srlc = srlc.dropna(subset=["label_date"])
-    srlc = srlc[srlc["label_date"].dt.year.between(config.LABEL_START_YEAR, config.LABEL_END_YEAR)]
-    srlc["drug_text"] = srlc["drug_text"].fillna(srlc["brand_text"])
-    srlc = srlc.drop_duplicates(subset=["drug_text", "label_date", "section", "source_text"])
-    print(f"  SrLC: {len(srlc):,} label change entries from {len(files)} files")
-    return srlc
+CHUNK_CHARS = 12000
+OVERLAP_CHARS = 1500
+DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
 
 
 def is_safety_section(section: str) -> bool:
     s = str(section or "").upper()
-    return (not s) or any(k in s for k in SAFETY_SECTIONS)   # no section given -> keep it
+    return any(k in s for k in SAFETY_SECTIONS)
 
 
-def extract_fda(llm: LLM | None = None, srlc: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Ask the LLM which side effects each label change newly adds."""
+def chunks(text: str) -> list[str]:
+    step = CHUNK_CHARS - OVERLAP_CHARS
+    return [text[i:i + CHUNK_CHARS] for i in range(0, max(len(text), 1), step)]
+
+
+def chunk_in_range(chunk: str) -> bool:
+    """Skip chunks whose dates are all outside our years. Chunks with no date are kept."""
+    years = [int(y) for _, _, y in DATE_RE.findall(chunk)]
+    return not years or any(config.LABEL_START_YEAR <= y <= config.LABEL_END_YEAR for y in years)
+
+
+def extract_fda(llm: LLM | None = None, pages: pd.DataFrame | None = None) -> pd.DataFrame:
+    """pages: drug_id, drug_name, active_ingredient, page_text. If not given, read the saved pages."""
     llm = llm or LLM()
-    srlc = read_srlc_files() if srlc is None else srlc
-    srlc = srlc[srlc["section"].map(is_safety_section)]
+    pages = load_page_texts(read_srlc_list()) if pages is None else pages
 
     rows = []
-    for i, r in enumerate(srlc.itertuples(index=False), 1):
-        text = str(r.source_text)[:6000]          # very long entries are cut to keep cost down
-        if not text.strip():
-            continue
-        items = llm.ask_json_list(FDA_PROMPT.format(drug=r.drug_text, section=r.section, text=text))
-        for it in items:
-            rows.append({
-                "regulator": "FDA",
-                "source_file": r.source_file,
-                "drug_text": r.drug_text,
-                "section": r.section,
-                "label_date": r.label_date,
-                "side_effect_text": str(it.get("side_effect", "")).strip(),
-                "meddra_guess": str(it.get("meddra_pt", "")).strip(),
-                "is_new_risk": bool(it.get("is_new_risk", True)),
-                "source_text": text,
-            })
-        if i % 200 == 0:
-            print(f"    {i:,}/{len(srlc):,} entries read")
+    for n, r in enumerate(pages.itertuples(index=False), 1):
+        drug = r.active_ingredient or r.drug_name
+        for chunk in chunks(r.page_text):
+            if not chunk_in_range(chunk):
+                continue
+            prompt = FDA_PAGE_PROMPT.format(drug=f"{r.drug_name} ({drug})", text=chunk)
+            for it in llm.ask_json_list(prompt):
+                rows.append({
+                    "regulator": "FDA",
+                    "source_file": f"srlc_page_{r.drug_id}",
+                    "drug_text": drug,
+                    "section": str(it.get("section", "")).strip(),
+                    "label_date": pd.to_datetime(it.get("date"), format="%m/%d/%Y", errors="coerce"),
+                    "side_effect_text": str(it.get("side_effect", "")).strip(),
+                    "meddra_guess": str(it.get("meddra_pt", "")).strip(),
+                    "is_new_risk": bool(it.get("is_new_risk", True)),
+                    "source_text": chunk[:1500],
+                })
+        if n % 100 == 0:
+            print(f"    {n:,}/{len(pages):,} drug pages read")
 
     out = pd.DataFrame(rows)
     if len(out):
+        out = out.dropna(subset=["label_date"])
+        out = out[out["label_date"].dt.year.between(config.LABEL_START_YEAR, config.LABEL_END_YEAR)]
+        out = out[out["section"].map(is_safety_section)]
         out = out[out["is_new_risk"] & (out["side_effect_text"] != "")]
-    print(f"  FDA: {len(out):,} new side effects extracted")
+        # Overlapping chunks can report the same change twice.
+        out = out.drop_duplicates(subset=["drug_text", "label_date", "section", "side_effect_text"])
+    print(f"  FDA: {len(out):,} new side effects extracted (2016-2023, safety sections)")
     return out
+

@@ -93,6 +93,6 @@ CONSUMER_REPORTERS = ("CN", "LW")                              # consumer, lawye
 # ---------------------------------------------------------------------------
 # LLM settings (used only to read label text, never to predict)
 # ---------------------------------------------------------------------------
-LLM_MODEL = "claude-sonnet-5-5"
+LLM_MODEL = "gpt-6.1-terra"
 HANDCHECK_N = 200
 RANDOM_SEED = 340

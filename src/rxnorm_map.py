@@ -54,6 +54,8 @@ def clean_drug_string(raw: str) -> str:
     if raw is None:
         return ""
     s = str(raw).upper()
+    # Combination products: SrLC writes "A; B", FAERS prod_ai writes "A\B". Make both "A / B".
+    s = re.sub(r"[;\\]", " / ", s)
     s = re.sub(r"\(.*?\)|\[.*?\]", " ", s)      # drop anything in brackets
     s = DOSE_RE.sub(" ", s)
     s = FORM_RE.sub(" ", s)
@@ -108,7 +110,21 @@ def ingredients_for(rxcui: str) -> list[str]:
 
 
 def lookup(clean: str) -> tuple[str, str]:
-    """Return (ingredient, rxcui) for one cleaned string, or ('', '')."""
+    """Return (ingredient, rxcui) for one cleaned string, or ('', '').
+
+    Combination products ("A / B") are looked up one part at a time, and the
+    ingredients are joined in alphabetical order, so the same combination always
+    gets the same name whether it came from FAERS or a label.
+    """
+    if " / " in clean:
+        ings, ids = set(), []
+        for part in clean.split(" / "):
+            ing, rxcui = lookup(part.strip())
+            if not ing:
+                return "", ""                      # one part unknown -> don't guess
+            ings.update(ing.split(" / "))
+            ids.append(rxcui)
+        return " / ".join(sorted(ings)), "+".join(ids)
     for term in dict.fromkeys([clean, strip_salts(clean)]):   # try as-is, then without salts
         if not term:
             continue

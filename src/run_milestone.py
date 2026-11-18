@@ -10,7 +10,8 @@ Steps (each one saves its output, so you can stop and restart):
     rxnorm    match drug names to RxNorm               (needs internet)
     clean     versions, case drugs, case side effects
     counts    monthly 2x2 counts for every pair
-    answers   FDA + EMA answer keys with the LLM       (needs internet + API key)
+    srlc      download each drug's SrLC page (the label change text)   (needs internet)
+    answers   FDA + EMA answer keys with the LLM       (needs internet + OPENAI_API_KEY)
     report    baselines, targets, splits, milestone report
 
 Between `answers` and `report`, fill in data/handcheck_sample.csv by hand.
@@ -21,7 +22,7 @@ import argparse
 import subprocess
 import sys
 
-STEPS = ["ingest", "rxnorm", "clean", "counts", "answers", "report"]
+STEPS = ["ingest", "rxnorm", "clean", "counts", "srlc", "answers", "report"]
 
 
 def run(step: str) -> None:
@@ -38,6 +39,9 @@ def run(step: str) -> None:
         main()
     elif step == "counts":
         from src.pair_counts import main
+        main()
+    elif step == "srlc":
+        from src.srlc_pages import main
         main()
     elif step == "answers":
         from src.build_answer_key import main
