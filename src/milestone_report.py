@@ -26,34 +26,36 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from src import config
-from src.evaluate_baselines import auprc_table, lead_times, rule_sweep, target_precision_table
-from src.signals import add_disproportionality
-from src.splits import describe_splits
-from src.targets import add_label_targets, add_signal_target, label_targets
+from src.streaming_eval import LevelAccumulator
 
 LEVELS_FILE = config.DATA / "answer_key_levels.csv"
 
 
 # ---------------------------------------------------------------------------
-# Run the baselines for one level (works on any DataFrame: real data or test data)
+# Run the baselines for one level
 # ---------------------------------------------------------------------------
-def run_level(pm: pd.DataFrame, key_levels: pd.DataFrame, level: str) -> dict[str, pd.DataFrame]:
-    pm = pm[pm["level"] == level].reset_index(drop=True)
-    kl = key_levels[key_levels["level"] == level]
-    df = add_disproportionality(pm)
-    df = add_signal_target(df).reset_index(drop=True)
-    df = add_label_targets(df, kl).reset_index(drop=True)
-    targets = ["y_signal"] + label_targets(kl)
+def ingredient_groups(rows_per_ingredient: pd.Series, max_rows: int) -> list[list[str]]:
+    """Pack whole drugs into groups of at most ~max_rows rows (a huge drug gets its own group)."""
+    groups, cur, n = [], [], 0
+    for ing, k in rows_per_ingredient.sort_values(ascending=False).items():
+        if cur and n + k > max_rows:
+            groups.append(cur)
+            cur, n = [], 0
+        cur.append(ing)
+        n += k
+    if cur:
+        groups.append(cur)
+    return groups
 
-    splits = pd.concat([describe_splits(df["month"], df[t]).assign(level=level, target=t)
-                        for t in targets], ignore_index=True)
-    return {
-        "df": df,
-        "splits": splits,
-        "auprc": auprc_table(df, targets, level),
-        "rule_sweep": rule_sweep(df, kl, level),
-        "target_precision": target_precision_table(df, kl, level),
-    }
+
+def run_level(pm: pd.DataFrame, key_levels: pd.DataFrame, level: str,
+              max_rows: int = config.REPORT_CHUNK_ROWS) -> dict[str, pd.DataFrame]:
+    """In-memory version (used by the tests): same groups-of-drugs method as main()."""
+    pm = pm[pm["level"] == level]
+    acc = LevelAccumulator(key_levels, level)
+    for g in ingredient_groups(pm["ingredient"].value_counts(), max_rows):
+        acc.add(pm[pm["ingredient"].isin(g)])
+    return acc.results()
 
 
 # ---------------------------------------------------------------------------
@@ -83,20 +85,21 @@ def plot_sweep(sweep: pd.DataFrame, path) -> None:
     plt.close(fig)
 
 
-def plot_example(df: pd.DataFrame, key_levels: pd.DataFrame, out_dir) -> str | None:
+def plot_example(res: dict, key_levels: pd.DataFrame, level: str, out_dir) -> str | None:
     """Pick the label change with the longest PRR-rule lead and plot its PRR over time."""
-    kl = key_levels[key_levels["level"] == df["level"].iloc[0]]
-    lt = lead_times(df, df["signal"], kl).dropna(subset=["lead"])
+    lt = res["signal_leads"].dropna(subset=["lead"])
     if lt.empty:
         return None
     best = lt.sort_values("lead", ascending=False).iloc[0]
-    pair = df[(df["ingredient"] == best["ingredient"]) & (df["event"] == best["event"])]
+    s = res["example_series"]
+    pair = s[(s["ingredient"] == best["ingredient"]) & (s["event"] == best["event"])].sort_values("month")
+    kl = key_levels[key_levels["level"] == level]
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.plot(pair["month"], pair["prr"].clip(upper=50), label="PRR")
     ax.axhline(config.SIGNAL_MIN_PRR, ls=":", color="gray", label=f"PRR = {config.SIGNAL_MIN_PRR:g}")
     for _, r in kl[(kl["ingredient"] == best["ingredient"]) & (kl["event"] == best["event"])].iterrows():
-        ax.axvline(r["label_month"], color="red", ls="--", label=f"{r['regulator']} label change")
-    first_flag = pair.loc[pair["signal"], "month"].min()
+        ax.axvline(pd.Timestamp(r["label_month"]), color="red", ls="--", label=f"{r['regulator']} label change")
+    first_flag = pair.loc[pair["signal"].astype(bool), "month"].min()
     if pd.notna(first_flag):
         ax.axvline(first_flag, color="green", ls="--", label="first PRR signal")
     ax.set_title(f"{best['ingredient'].title()} and {best['event'].lower()}")
@@ -185,16 +188,25 @@ def main():
 
     parts = {k: [] for k in ["splits", "auprc", "rule_sweep", "target_precision"]}
     example = None
+    want = pd.DataFrame({"ingredient": sorted(key_levels["ingredient"].unique())})
+    con.register("want_df", want)
     for lv in [l for l in config.LEVELS if l in levels]:
-        print(f"Level {lv}...")
-        # Only drugs in an answer key: they are the ones the label targets can use, and
-        # loading every drug at once can run out of memory on a laptop.
-        pm = load_pair_month(lv, ingredients=key_levels["ingredient"].unique(), con=con)
-        res = run_level(pm, key_levels, lv)
+        # Only drugs in an answer key (the label targets need them), loaded a group at a time.
+        sizes = con.execute("""
+            SELECT ingredient, COUNT(*) AS n FROM pair_month_full
+            WHERE level = ? AND ingredient IN (SELECT ingredient FROM want_df)
+            GROUP BY 1""", [lv]).df().set_index("ingredient")["n"]
+        groups = ingredient_groups(sizes, config.REPORT_CHUNK_ROWS)
+        print(f"Level {lv}: {sizes.sum():,} rows for {len(sizes):,} drugs, in {len(groups)} groups")
+        acc = LevelAccumulator(key_levels, lv)
+        for i, g in enumerate(groups, 1):
+            acc.add(load_pair_month(lv, ingredients=g, con=con))
+            print(f"  group {i}/{len(groups)} done")
+        res = acc.results()
         for k in parts:
             parts[k].append(res[k])
         if example is None:
-            example = plot_example(res["df"], key_levels, out)
+            example = plot_example(res, key_levels, lv, out)
     con.close()
 
     for k, v in parts.items():

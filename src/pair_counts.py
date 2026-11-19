@@ -202,8 +202,8 @@ def load_pair_month(level: str, ingredients=None, con=None) -> pd.DataFrame:
     where = "WHERE level = ?"
     params = [level]
     if ingredients is not None:
-        con.register("want_df", pd.DataFrame({"ingredient": sorted(set(ingredients))}))
-        where += " AND ingredient IN (SELECT ingredient FROM want_df)"
+        con.register("group_df", pd.DataFrame({"ingredient": sorted(set(ingredients))}))
+        where += " AND ingredient IN (SELECT ingredient FROM group_df)"
     df = con.execute(f"SELECT * FROM pair_month_full {where}", params).df()
     if own:
         con.close()

@@ -124,6 +124,8 @@ class LLM:
     def __init__(self, client=None):
         self.cache = _load_cache()
         self._client = client
+        self.calls = self.cached = 0              # API calls made / answers taken from the cache
+        self.tokens_in = self.tokens_out = 0      # tokens billed in this run
 
     @property
     def client(self):
@@ -137,6 +139,7 @@ class LLM:
         """Send one prompt and return the model's text answer (from the cache if we have it)."""
         k = _key(prompt)
         if k in self.cache:
+            self.cached += 1
             return self.cache[k]
 
         # OpenAI's Responses API: `instructions` is the system message, `input` is our prompt.
@@ -147,6 +150,11 @@ class LLM:
             max_output_tokens=config.LLM_MAX_OUTPUT_TOKENS,
         )
         answer = resp.output_text or ""
+        self.calls += 1
+        usage = getattr(resp, "usage", None)      # what OpenAI billed for this call
+        if usage is not None:
+            self.tokens_in += getattr(usage, "input_tokens", 0) or 0
+            self.tokens_out += getattr(usage, "output_tokens", 0) or 0
 
         # Save the answer before returning it.
         self.cache[k] = answer
@@ -154,6 +162,15 @@ class LLM:
         with open(config.LLM_CACHE, "a", encoding="utf-8") as f:
             f.write(json.dumps({"key": k, "model": config.LLM_MODEL, "answer": answer}) + "\n")
         return answer
+
+    def cost(self) -> float:
+        """Estimated dollars spent in this run (cached answers are free)."""
+        return (self.tokens_in * config.LLM_PRICE_IN + self.tokens_out * config.LLM_PRICE_OUT) / 1e6
+
+    def report(self) -> str:
+        return (f"LLM: {self.calls:,} API calls, {self.cached:,} answers from the cache, "
+                f"{self.tokens_in:,} input + {self.tokens_out:,} output tokens, "
+                f"about ${self.cost():.2f} this run")
 
     def ask_json_list(self, prompt: str) -> list[dict]:
         """Ask, then pull the JSON list out of the answer. Bad JSON -> empty list."""

@@ -60,6 +60,7 @@ DUCKDB_MEMORY_LIMIT = "4GB"
 DUCKDB_THREADS = 4
 DUCKDB_TEMP_DIR = DATA / "duckdb_tmp"       # spill files; safe to delete after a run
 PAIR_BUCKETS = 16                         # count pairs for 1/16 of the drugs at a time
+REPORT_CHUNK_ROWS = 3_000_000             # the report loads about this many rows at a time
 
 # Which drug roles count. PS = primary suspect, SS = secondary suspect.
 # Concomitant (C) drugs are usually bystanders, so we leave them out.
@@ -102,5 +103,7 @@ CONSUMER_REPORTERS = ("CN", "LW")                              # consumer, lawye
 # ---------------------------------------------------------------------------
 LLM_MODEL = "gpt-6.1-terra"
 LLM_MAX_OUTPUT_TOKENS = 4096
+LLM_PRICE_IN = 1.00                       # dollars per 1M input tokens (for cost estimates)
+LLM_PRICE_OUT = 5.00                      # dollars per 1M output tokens
 HANDCHECK_N = 200
 RANDOM_SEED = 340

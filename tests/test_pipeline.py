@@ -141,6 +141,7 @@ class FakeClient:
     class _Msg:
         def __init__(self, text):
             self.output_text = text
+            self.usage = type("U", (), {"input_tokens": 1000, "output_tokens": 100})()
 
     def __init__(self):
         self.responses = self
@@ -198,6 +199,10 @@ def test_extraction():
     ema = extract_ema(llm, docs=[("prac-recommendations-signals-adopted-8-11-june-2020-prac_en.pdf",
                                   "Signal of pancreatitis with drug07 ...")])
     assert len(ema) == 1 and ema.iloc[0]["label_date"] == pd.Timestamp(2020, 6, 11)
+
+    # Cost tracking: 1,000 input + 100 output tokens per fake call at $1 / $5 per million.
+    assert llm.calls >= 2 and abs(llm.cost() - llm.calls * (1000 * 1 + 100 * 5) / 1e6) < 1e-12
+    assert "API calls" in llm.report()
 
     # The cache means a second run makes no new API calls.
     n = client.calls
@@ -315,12 +320,54 @@ def test_targets_and_warnings():
 def test_full_report():
     pm, key_levels = fake_pair_month()
     print(f"fake data: {len(pm):,} rows, {len(key_levels)} planted label changes")
-    res = run_level(pm, key_levels, "PT")
 
+    # Small groups on purpose, so the group-by-group method is really exercised.
+    res = run_level(pm, key_levels, "PT", max_rows=20000)
+    print(f"  (processed in groups of ~20,000 rows)")
+
+    # --- the group-by-group results must match the all-at-once calculation ---
+    from src.evaluate_baselines import auprc_table, rule_sweep, target_precision_table
+    from src.splits import describe_splits
+    full = add_label_targets(add_signal_target(add_disproportionality(pm)).reset_index(drop=True),
+                             key_levels).reset_index(drop=True)
+    targets = ["y_signal"] + [c for c in full.columns if c.startswith("y_label_")]
+
+    exact = auprc_table(full, targets, "PT").set_index(["target", "test_year", "score"])
+    got = res["auprc"].set_index(["target", "test_year", "score"])
+    diff = (exact["auprc"] - got.loc[exact.index, "auprc"]).abs().max()
+    assert diff < 0.01, f"AUPRC differs by {diff}"
+    assert (exact["positives"] == got.loc[exact.index, "positives"]).all()
+    p100 = (exact["precision_at_100"] - got.loc[exact.index, "precision_at_100"]).abs().max()
+    assert p100 < 0.03, f"precision@100 differs by {p100}"          # ties can order differently
+
+    exact_sw = rule_sweep(full, key_levels, "PT").set_index(["regulator", "rule", "cutoff"]).sort_index()
+    got_sw = res["rule_sweep"].set_index(["regulator", "rule", "cutoff"]).sort_index()
+    for c in ["label_changes", "warnings", "catch_rate", "median_lead_months", "warning_precision",
+              "false_alarms_per_drug_year"]:
+        a, b = exact_sw[c].astype(float), got_sw.loc[exact_sw.index, c].astype(float)
+        assert ((a - b).abs().fillna(0) < 1e-9).all() and (a.isna() == b.isna()).all(), c
+
+    exact_sp = pd.concat([describe_splits(full["month"], full[t]).assign(target=t) for t in targets])
+    m = exact_sp.merge(res["splits"], on=["target", "test_year"], suffixes=("", "_g"))
+    for c in ["train_rows", "train_pos", "test_rows", "test_pos"]:
+        assert (m[c] == m[c + "_g"]).all(), c
+
+    exact_tp = target_precision_table(full, key_levels, "PT")
+    both = exact_tp.merge(res["target_precision"], on=["regulator", "test_year"], suffixes=("", "_g"))
+    ok = both["cutoff"].notna() & both["cutoff_g"].notna()
+    # The cutoff is "the lowest score with >= 50% precision". Precision goes up and down, and the
+    # group-by-group version treats nearly equal scores as ties, so the crossing can land a few
+    # rows apart: cutoffs agree within a few %, and the test precision they give must match.
+    assert (both["cutoff"].isna() == both["cutoff_g"].isna()).all()
+    assert ((both.loc[ok, "cutoff"] / both.loc[ok, "cutoff_g"] - 1).abs() < 0.05).all()
+    assert ((both.loc[ok, "test_precision"] - both.loc[ok, "test_precision_g"]).abs().fillna(0) < 0.05).all()
+    print(f"  group-by-group results match the all-at-once ones (max AUPRC difference {diff:.5f})")
+
+    # --- the report files ---
     out = config.ROOT / "outputs" / "test_milestone"
     out.mkdir(parents=True, exist_ok=True)
     plot_sweep(res["rule_sweep"], out / "lead_vs_false_alarms.png")
-    example = plot_example(res["df"], key_levels, out)
+    example = plot_example(res, key_levels, "PT", out)
     tables = {k: res[k] for k in ["splits", "auprc", "rule_sweep", "target_precision"]}
     write_readme(out, tables, example)
 
@@ -331,12 +378,11 @@ def test_full_report():
     auprc = res["auprc"].groupby(["target", "score"])["auprc"].mean().unstack()
     print(auprc.round(3).to_string())
 
-    # The planted pairs should mostly be caught, with a real lead time.
     assert prr2["catch_rate"] > 0.3, prr2
     assert prr2["median_lead_months"] >= 1
-    # PRR lower bound should rank planted label changes far better than chance.
     base = res["auprc"].query("target == 'y_label_ANY' and score == 'prr_lo'")
     assert (base["auprc"] > base["base_rate"] * 3).all()
+    assert example and (out / example).exists()
     assert (out / "lead_vs_false_alarms.png").exists() and (out / "README.md").exists()
     print(f"report ok -> {out}")
 
