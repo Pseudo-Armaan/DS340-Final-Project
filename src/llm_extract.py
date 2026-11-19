@@ -23,6 +23,29 @@ from src import config
 # ---------------------------------------------------------------------------
 # Prompts
 # ---------------------------------------------------------------------------
+FDA_PROMPT = """You are reading one safety-related labeling change for a US prescription drug, from the
+FDA "Drug Safety-related Labeling Changes" database. Text the FDA marked as newly added is
+shown as [NEW: ...]; removed text as [REMOVED: ...]. Often the whole text is the new wording,
+or a short summary of what changed.
+
+Drug: {drug}
+Date of change: {date}
+Label section: {section}
+Change text:
+\"\"\"{text}\"\"\"
+
+List every adverse reaction or safety risk that this change NEWLY ADDS to the label.
+Do not list: rewording of risks already there, dosing changes, contraception or pregnancy
+timing changes, drug interactions with no new adverse reaction, or monitoring advice with
+no new reaction.
+
+Return ONLY a JSON list. Each item:
+  {{"side_effect": "<the reaction as written>",
+    "meddra_pt": "<closest MedDRA Preferred Term, in English>",
+    "is_new_risk": true or false}}
+Return [] if nothing new is added."""
+
+# Used only if a page's layout can't be read (see srlc_pages.parse_changes).
 FDA_PAGE_PROMPT = """You are reading part of the FDA "Drug Safety-related Labeling Changes" page for one
 US prescription drug. The page lists label changes by date (MM/DD/YYYY) and by label section.
 Text the FDA marked as newly added is shown as [NEW: ...]; removed text as [REMOVED: ...].

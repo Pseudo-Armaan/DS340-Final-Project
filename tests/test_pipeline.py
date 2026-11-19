@@ -31,8 +31,8 @@ config.LLM_CACHE = TMP / "llm_cache.jsonl"
 config.SRLC_DIR = TMP / "srlc"
 
 from src.answer_key_ema import extract_ema, meeting_end_date  # noqa: E402
-from src.answer_key_fda import chunk_in_range, extract_fda  # noqa: E402
-from src.srlc_pages import html_to_text, read_srlc_list  # noqa: E402
+from src.answer_key_fda import changes_to_read, chunk_in_range, extract_fda  # noqa: E402
+from src.srlc_pages import html_to_text, parse_changes, read_srlc_list  # noqa: E402
 from src.evaluate_baselines import alarm_onsets, lead_times  # noqa: E402
 from src.handcheck import make_sample  # noqa: E402
 from src.llm_extract import LLM, parse_json_list  # noqa: E402
@@ -87,6 +87,10 @@ def test_units():
 # ---------------------------------------------------------------------------
 # 2. Extraction with a fake LLM
 # ---------------------------------------------------------------------------
+FAKE_PAGE_HEAD = ('<div id="ex1" class="modal"><table><tr><td><u>Underlines</u></td>'
+                  '<td>Warnings and Precautions</td></tr></table></div>')
+
+
 class FakeClient:
     """Mimics openai.OpenAI().responses.create() with canned answers."""
 
@@ -109,7 +113,11 @@ class FakeClient:
                  "label_update": False},
                 {"substances": ["drug09"], "signal": "Assay interference", "meddra_pt": "",
                  "label_update": True, "is_adverse_reaction": False}]))
-        return self._Msg(json.dumps([
+        if "Date of change" in p:                     # one-change prompt (normal path)
+            return self._Msg(json.dumps([
+                {"side_effect": "liver injury", "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True},
+                {"side_effect": "rewording", "meddra_pt": "", "is_new_risk": False}]))
+        return self._Msg(json.dumps([                 # whole-page prompt (fallback path)
             {"date": "05/10/2019", "section": "Warnings and Precautions", "side_effect": "liver injury",
              "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True},
             {"date": "05/10/2019", "section": "Warnings and Precautions", "side_effect": "rewording",
@@ -123,9 +131,22 @@ class FakeClient:
 def test_extraction():
     client = FakeClient()
     llm = LLM(client=client)
+    page = (FAKE_PAGE_HEAD +
+            '<h3 class="background_text accordion-header ui-accordion-header">05/10/2019</a> <small>(SUPPL-7)</small></h3>'
+            '<div class="ui-accordion-content"><h4> 5 Warnings and Precautions </h4><strong>Hepatotoxicity</strong>'
+            '<div style="background-color:#fff; margin-left:15px;"><p><u>Liver injury has been reported.</u></p></div>'
+            '<h4> 8 Use in Specific Populations </h4><strong>Pregnancy</strong>'
+            '<div style="background-color:#fff;"><p>Not a safety section.</p></div></div>'
+            '<h3 class="accordion-header">03/01/2026</a></h3><div class="ui-accordion-content">'
+            '<h4> 6 Adverse Reactions </h4><div style="background-color:#fff;"><p>Too late.</p></div></div>')
+    todo = changes_to_read(page)
+    assert len(todo) == 1 and todo.iloc[0]["section"] == "Warnings and Precautions", todo
+    assert "[NEW: Liver injury has been reported.]" in todo.iloc[0]["text"]
     pages = pd.DataFrame({"drug_id": ["1"], "drug_name": ["BRANDX"], "active_ingredient": ["drug03"],
-                          "page_text": ["05/10/2019 Warnings and Precautions [NEW: hepatotoxicity]"]})
+                          "html": [page]})
+    calls_before = client.calls
     fda = extract_fda(llm, pages)
+    assert client.calls - calls_before == 1, "only the one in-range safety change should be sent"
     # Only the 2019, safety-section, new-risk item survives the filters.
     assert len(fda) == 1 and fda.iloc[0]["side_effect_text"] == "liver injury", fda
     assert fda.iloc[0]["label_date"] == pd.Timestamp(2019, 5, 10)
@@ -281,7 +302,7 @@ def test_real_files():
     import shutil
     real = Path(__file__).parent / "real_files"
     csvs, pdfs = sorted(real.glob("*.csv")), sorted(real.glob("*.pdf"))
-    if not csvs and not pdfs:
+    if not csvs and not pdfs and not list(real.glob("*.html")):
         print("real files: none in tests/real_files/, skipped")
         return
     if csvs:
@@ -291,6 +312,15 @@ def test_real_files():
         drugs = read_srlc_list()
         assert len(drugs) > 0 and drugs["drug_id"].str.isdigit().all()
         print(f"real SrLC: {len(drugs)} drug pages, e.g. {drugs.iloc[0]['drug_name']} -> {drugs.iloc[0]['link'][-30:]}")
+    for f in sorted(real.glob("*.html")):
+        html = f.read_text(encoding="utf-8", errors="replace")
+        changes = parse_changes(html)
+        todo = changes_to_read(html)
+        assert changes, f"no changes found in {f.name}"
+        assert "Underlines" not in " ".join(c["text"] for c in changes), "Guide pop-up leaked in"
+        print(f"real SrLC page {f.name}: {len(changes)} changes on the page, "
+              f"{len(todo)} to send to the LLM -> " +
+              "; ".join(f"{r.date} {r.section}" for r in todo.itertuples()))
     for f in pdfs:
         from src.answer_key_ema import chunks, meeting_end_date, pdf_text
         text = pdf_text(f)
