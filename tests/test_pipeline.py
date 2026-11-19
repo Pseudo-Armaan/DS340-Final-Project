@@ -123,6 +123,39 @@ def test_units():
     assert meeting_end_date("Adopted at the 31 October - 3 November 2022 PRAC meeting") \
         == pd.Timestamp(2022, 11, 3)
 
+    from src.llm_extract import locate_evidence
+    text = ("Intro text. " * 50 + "Anaphylaxis: [NEW: Cases of anaphylaxis and angioedema] have been "
+            "reported. " + "More. " * 50)
+    for q in ["Cases of anaphylaxis and angioedema have been reported.",          # quote without markers
+              "[NEW: Cases of anaphylaxis and angioedema] have been reported",    # quote with markers
+              "cases of anaphylaxis & angioedema have been reported",             # small change
+              "Cases of anaphylaxis and angioedema have been reported in post-marketing use."]:  # longer
+        passage, found = locate_evidence(q, text)
+        assert found, q
+        # The ORIGINAL text is shown, with its case and [NEW: ...] markers.
+        assert "[NEW: Cases of anaphylaxis and angioedema]" in passage and len(passage) < len(text), passage
+    assert locate_evidence("Something the model made up entirely, nothing like it.", text)[1] is False
+
+    # Quotes that skip words with "..." (the Exelon / Tyvaso misfires).
+    exelon = ("Postmarketing Experience: The following adverse reactions have been identified: "
+              "[NEW: seizures], nightmares, [NEW: tachycardia], hallucinations and skin reactions. "
+              "Because these reactions are reported voluntarily from a population of uncertain size.")
+    for q in ["The following adverse reactions have been identified: seizures ... tachycardia, hallucinations",
+              "adverse reactions have been identified\u2026 nightmares, tachycardia, hallucinations and skin reactions",
+              "identified: seizures, nightmares, tachycardia, hallucinations"]:
+        assert locate_evidence(q, exelon)[1], q
+
+    # EMA: with after=..., the passage runs on past the heading to the recommendation.
+    prac = ("Sofosbuvir - Dysglycaemia. " + "Background text. " * 20 +
+            "Recommendation: the product information should be updated to add dysglycaemia.")
+    passage, found = locate_evidence("Sofosbuvir - Dysglycaemia", prac, after=1800)
+    assert found and "product information should be updated" in passage
+
+    # Contraindications are not read; the harm sections are.
+    from src.answer_key_fda import is_safety_section
+    assert not is_safety_section("Contraindications")
+    assert all(is_safety_section(x) for x in ["Boxed Warning", "Warnings and Precautions",
+                                               "Adverse Reactions", "Warnings", "Precautions"])
     assert parse_json_list('Here you go:\n[{"side_effect": "x"}]') == [{"side_effect": "x"}]
     assert parse_json_list("no json") == []
     print("units ok")
@@ -160,7 +193,8 @@ class FakeClient:
                  "label_update": True, "is_adverse_reaction": False}]))
         if "Date of change" in p:                     # one-change prompt (normal path)
             return self._Msg(json.dumps([
-                {"side_effect": "liver injury", "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True},
+                {"side_effect": "liver injury", "meddra_pt": "DRUG-INDUCED LIVER INJURY", "is_new_risk": True,
+                 "evidence": "Liver injury has been reported."},
                 {"side_effect": "rewording", "meddra_pt": "", "is_new_risk": False}]))
         return self._Msg(json.dumps([                 # whole-page prompt (fallback path)
             {"date": "05/10/2019", "section": "Warnings and Precautions", "side_effect": "liver injury",
@@ -180,18 +214,23 @@ def test_extraction():
             '<h3 class="background_text accordion-header ui-accordion-header">05/10/2019</a> <small>(SUPPL-7)</small></h3>'
             '<div class="ui-accordion-content"><h4> 5 Warnings and Precautions </h4><strong>Hepatotoxicity</strong>'
             '<div style="background-color:#fff; margin-left:15px;"><p><u>Liver injury has been reported.</u></p></div>'
+            '<h4> 6 Adverse Reactions </h4><strong>Postmarketing</strong>'
+            '<div style="background-color:#fff;"><p><u>Liver injury has been reported.</u></p></div>'
             '<h4> 8 Use in Specific Populations </h4><strong>Pregnancy</strong>'
             '<div style="background-color:#fff;"><p>Not a safety section.</p></div></div>'
             '<h3 class="accordion-header">03/01/2026</a></h3><div class="ui-accordion-content">'
             '<h4> 6 Adverse Reactions </h4><div style="background-color:#fff;"><p>Too late.</p></div></div>')
     todo = changes_to_read(page)
-    assert len(todo) == 1 and todo.iloc[0]["section"] == "Warnings and Precautions", todo
+    assert len(todo) == 2 and todo.iloc[0]["section"] == "Warnings and Precautions", todo
     assert "[NEW: Liver injury has been reported.]" in todo.iloc[0]["text"]
     pages = pd.DataFrame({"drug_id": ["1"], "drug_name": ["BRANDX"], "active_ingredient": ["drug03"],
                           "html": [page]})
     calls_before = client.calls
     fda = extract_fda(llm, pages)
-    assert client.calls - calls_before == 1, "only the one in-range safety change should be sent"
+    assert client.calls - calls_before == 2, "only the two in-range safety changes should be sent"
+    # Same risk in Warnings and Adverse Reactions on one date -> one row, the more serious section.
+    assert len(fda) == 1 and fda.iloc[0]["section"] == "Warnings and Precautions", fda
+    assert fda.iloc[0]["evidence_found"] and "[NEW: Liver injury has been reported.]" in fda.iloc[0]["source_text"]
     # Only the 2019, safety-section, new-risk item survives the filters.
     assert len(fda) == 1 and fda.iloc[0]["side_effect_text"] == "liver injury", fda
     assert fda.iloc[0]["label_date"] == pd.Timestamp(2019, 5, 10)

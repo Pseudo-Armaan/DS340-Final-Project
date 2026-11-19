@@ -9,7 +9,8 @@ How to get the data (by hand, once):
 
 What happens here, for each drug page:
   1. srlc_pages.parse_changes() reads the page into rows: date, section, subheading, text.
-  2. We keep only changes dated 2016-2023 in the four safety sections. This is done in
+  2. We keep only changes dated 2016-2023 in the safety sections (Boxed Warning, Warnings
+     and Precautions, Adverse Reactions; Contraindications are skipped, see SAFETY_KEYWORDS). This is done in
      code, before any API call, so we never pay to read changes we would throw away.
   3. All subheadings of one (date, section) are joined, and the LLM is asked which side
      effects that change newly adds.
@@ -27,11 +28,14 @@ import re
 import pandas as pd
 
 from src import config
-from src.llm_extract import FDA_PAGE_PROMPT, FDA_PROMPT, LLM
+from src.llm_extract import FDA_PAGE_PROMPT, FDA_PROMPT, LLM, locate_evidence
 from src.srlc_pages import html_to_text, load_pages, parse_changes, read_srlc_list
 
-# Safety sections. Older (pre-2006 format) labels use "Warnings" and "Precautions" separately.
-SAFETY_KEYWORDS = ["BOX", "CONTRAINDICATION", "WARNING", "PRECAUTION", "ADVERSE REACTION"]
+# Safety sections we read. Older (pre-2006 format) labels use "Warnings" and "Precautions"
+# separately. Contraindications are left out on purpose: that section says who should NOT take
+# a drug ("patients with known hypersensitivity to..."), not what harm it causes, and a real new
+# risk listed there almost always appears in Warnings and Precautions too.
+SAFETY_KEYWORDS = ["BOX", "WARNING", "PRECAUTION", "ADVERSE REACTION"]
 
 MAX_CHANGE_CHARS = 8000      # one change's text is cut here (keeps very long changes affordable)
 CHUNK_CHARS = 12000          # fallback only
@@ -67,13 +71,26 @@ def changes_to_read(html: str) -> pd.DataFrame:
 
 
 def _row(r, drug, section, date, it, text):
+    evidence = str(it.get("evidence", "")).strip()
+    passage, found = locate_evidence(evidence, text)
     return {"regulator": "FDA", "source_file": f"srlc_page_{r.drug_id}", "drug_text": drug,
             "section": section,
             "label_date": pd.to_datetime(date, format="%m/%d/%Y", errors="coerce"),
             "side_effect_text": str(it.get("side_effect", "")).strip(),
             "meddra_guess": str(it.get("meddra_pt", "")).strip(),
             "is_new_risk": bool(it.get("is_new_risk", True)),
-            "source_text": text[:1500]}
+            "evidence": evidence,
+            "evidence_found": found,            # False -> the quote isn't in the text: check it
+            "source_text": passage}             # the text around the quote
+
+
+# When one change adds the same risk to several sections, keep the most serious section.
+SECTION_RANK = ["BOX", "CONTRAINDICATION", "WARNING", "PRECAUTION", "ADVERSE"]
+
+
+def _section_rank(section: str) -> int:
+    s = str(section or "").upper()
+    return next((i for i, k in enumerate(SECTION_RANK) if k in s), len(SECTION_RANK))
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +148,13 @@ def extract_fda(llm: LLM | None = None, pages: pd.DataFrame | None = None) -> pd
         out = out[out["label_date"].dt.year.between(config.LABEL_START_YEAR, config.LABEL_END_YEAR)]
         out = out[out["section"].map(is_safety_section)]
         out = out[out["is_new_risk"] & (out["side_effect_text"] != "")]
-        out = out.drop_duplicates(subset=["drug_text", "label_date", "section", "side_effect_text"])
+        # One row per (drug, date, risk): same risk in two sections -> keep the most serious one.
+        out = (out.assign(_rank=out["section"].map(_section_rank),
+                          _risk=out["meddra_guess"].where(out["meddra_guess"] != "",
+                                                          out["side_effect_text"]).str.lower().str.strip())
+                  .sort_values("_rank")
+                  .drop_duplicates(subset=["drug_text", "label_date", "_risk"])
+                  .drop(columns=["_rank", "_risk"]))
     print(f"  FDA: {len(out):,} new side effects extracted from {len(pages):,} pages "
           f"({n_calls:,} LLM calls; {n_fallback} pages used the fallback)")
     return out

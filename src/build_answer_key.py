@@ -92,9 +92,23 @@ def main():
               f"{len(fda)} FDA + {len(ema)} EMA side effects found.")
         print(f"Estimated cost of the full run: about ${est:.2f} "
               f"({n_pages:,} pages, {n_pdfs} PDFs). Already-paid answers will be reused.")
+        # Save the sample so you can read every result next to its source text.
+        sample_file = config.DATA / "answer_key_sample.csv"
+        pd.concat([fda, ema], ignore_index=True).to_csv(sample_file, index=False)
+        print(f"All sample results saved to {sample_file} (open it in Excel to check them).")
+        both = pd.concat([fda, ema], ignore_index=True)
+        if len(both) and "evidence_found" in both:
+            print(f"Evidence quote found in the source text: {both['evidence_found'].mean():.0%} of rows "
+                  f"(rows with evidence_found = False are the first ones to check)")
         if len(fda):
-            print("\nExample FDA results:")
-            print(fda[["drug_text", "label_date", "section", "side_effect_text"]].head(10).to_string(index=False))
+            print(f"\nFDA side effects per label change: "
+                  f"{len(fda) / max(1, fda.groupby(['drug_text', 'label_date', 'section']).ngroups):.1f}")
+            print("Example FDA results:")
+            print(fda[["drug_text", "label_date", "section", "side_effect_text"]].head(15).to_string(index=False))
+        if len(ema):
+            print(f"\nEMA signals per document: {len(ema.drop_duplicates(['source_file', 'side_effect_text'])) / max(1, len(pdfs)):.1f} "
+                  f"({len(ema)} rows, one per substance)")
+            print(ema[["drug_text", "label_date", "side_effect_text"]].head(10).to_string(index=False))
         return
 
     key = pd.concat([fda, ema], ignore_index=True)

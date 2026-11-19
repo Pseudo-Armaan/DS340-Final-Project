@@ -27,7 +27,8 @@ from src import config
 
 CHECK_COLS = ["ok_drug", "ok_side_effect", "ok_pt", "ok_new"]
 SHOW_COLS = ["regulator", "source_file", "label_date", "drug_text", "ingredient",
-             "side_effect_text", "meddra_guess", "pt", "pt_match", "source_text"]
+             "side_effect_text", "meddra_guess", "pt", "pt_match",
+             "evidence", "evidence_found", "source_text"]
 
 
 def make_sample(key: pd.DataFrame, n: int = config.HANDCHECK_N) -> pd.DataFrame:

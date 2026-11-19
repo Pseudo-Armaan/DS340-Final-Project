@@ -23,7 +23,7 @@ import re
 import pandas as pd
 
 from src import config
-from src.llm_extract import LLM, PRAC_PROMPT
+from src.llm_extract import LLM, PRAC_PROMPT, locate_evidence
 
 MONTHS = {m: i for i, m in enumerate(
     ["january", "february", "march", "april", "may", "june", "july",
@@ -91,6 +91,9 @@ def extract_ema(llm: LLM | None = None, docs: list[tuple[str, str]] | None = Non
                 subs = it.get("substances") or []
                 if isinstance(subs, str):
                     subs = [subs]
+                evidence = str(it.get("evidence", "")).strip()
+                # show a little before and 1,800 characters after, so the recommendation is visible
+                passage, found = locate_evidence(evidence, chunk, after=1800)
                 for s in subs:
                     rows.append({
                         "regulator": "EMA",
@@ -101,7 +104,9 @@ def extract_ema(llm: LLM | None = None, docs: list[tuple[str, str]] | None = Non
                         "side_effect_text": str(it.get("signal", "")).strip(),
                         "meddra_guess": str(it.get("meddra_pt", "")).strip(),
                         "is_new_risk": True,
-                        "source_text": chunk[:1500],
+                        "evidence": evidence,
+                        "evidence_found": found,
+                        "source_text": passage,
                     })
 
     out = pd.DataFrame(rows)
