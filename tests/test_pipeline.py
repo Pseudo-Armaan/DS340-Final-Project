@@ -46,6 +46,50 @@ from src.term_matching import TermMatcher, add_matches, to_level_rows  # noqa: E
 # ---------------------------------------------------------------------------
 # 1. Unit checks
 # ---------------------------------------------------------------------------
+def test_rxnav_logic():
+    """RxNorm lookup with a fake RxNav: ingredient names, brand names, and combinations."""
+    import src.rxnorm_map as rx
+    fake = {
+        ("rxcui.json", "ATORVASTATIN"): {"idGroup": {"rxnormId": ["83367"]}},
+        ("rxcui.json", "LIPITOR"): {"idGroup": {"rxnormId": ["153165"]}},
+        ("rxcui.json", "METFORMIN"): {"idGroup": {"rxnormId": ["6809"]}},
+        ("rxcui.json", "PIOGLITAZONE"): {"idGroup": {"rxnormId": ["33738"]}},
+        "rxcui/83367/properties.json": {"properties": {"tty": "IN", "name": "atorvastatin"}},
+        "rxcui/6809/properties.json": {"properties": {"tty": "IN", "name": "metformin"}},
+        "rxcui/33738/properties.json": {"properties": {"tty": "IN", "name": "pioglitazone"}},
+        "rxcui/153165/properties.json": {"properties": {"tty": "BN", "name": "Lipitor"}},
+        "rxcui/153165/related.json": {"relatedGroup": {"conceptGroup": [
+            {"tty": "IN", "conceptProperties": [{"name": "atorvastatin"}]}]}},
+    }
+
+    # Approximate matches, with decimal scores like the real RxNav returns.
+    fake[("approx", "ATORVASTATN")] = {"approximateGroup": {"candidate": [
+        {"rxcui": "83367", "score": "17.33513750920296", "rank": "1", "name": "atorvastatin"}]}}
+    fake[("approx", "ZZQX")] = {"approximateGroup": {"candidate": [
+        {"rxcui": "999", "score": "3.1", "rank": "1", "name": "zinc oxide"}]}}
+
+    def fake_get(path, params):
+        if path == "rxcui.json":
+            return fake.get((path, params["name"]), {})
+        if path == "approximateTerm.json":
+            return fake.get(("approx", params["term"]), {})
+        return fake.get(path, {})
+
+    real_get, rx._get = rx._get, fake_get
+    try:
+        assert rx.lookup("ATORVASTATIN")[0] == "ATORVASTATIN"          # the bug this fixes
+        assert rx.lookup("LIPITOR")[0] == "ATORVASTATIN"               # brand -> ingredient
+        assert rx.lookup("METFORMIN / PIOGLITAZONE")[0] == "METFORMIN / PIOGLITAZONE"
+        assert rx.lookup("NOT A DRUG")[0] == ""
+        assert rx.lookup("ATORVASTATN")[0] == "ATORVASTATIN"          # typo, decimal score
+        assert rx.lookup("ZZQX")[0] == ""                             # unrelated suggestion rejected
+        assert rx.similar("ATORVASTATIN", "atorvastatin calcium 20 MG Oral Tablet")
+        rx.check_rxnav()
+    finally:
+        rx._get = real_get
+    print("rxnav logic ok")
+
+
 def test_units():
     assert clean_drug_string("LIPITOR 20MG TABS") == "LIPITOR"
     assert clean_drug_string("atorvastatin calcium (generic)") == "ATORVASTATIN CALCIUM"
@@ -332,6 +376,7 @@ def test_real_files():
 
 if __name__ == "__main__":
     test_real_files()
+    test_rxnav_logic()
     test_units()
     test_extraction()
     test_targets_and_warnings()

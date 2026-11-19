@@ -17,6 +17,7 @@ Usage (from repo root, needs internet):
 """
 
 import csv
+import difflib
 import re
 import time
 
@@ -92,15 +93,42 @@ def find_rxcui(term: str) -> str | None:
     ids = data.get("idGroup", {}).get("rxnormId", [])
     if ids:
         return ids[0]
-    data = _get("approximateTerm.json", {"term": term, "maxEntries": 1})
-    cands = data.get("approximateGroup", {}).get("candidate", [])
-    if cands and int(cands[0].get("score", 0) or 0) >= 60:     # skip weak guesses
-        return cands[0].get("rxcui")
+    # Approximate match (handles typos like "ATORVASTATN"). RxNav's score isn't on a fixed
+    # scale, so instead of trusting it, we only accept a candidate whose name actually looks
+    # like what we searched for.
+    data = _get("approximateTerm.json", {"term": term, "maxEntries": 3})
+    for c in data.get("approximateGroup", {}).get("candidate", []) or []:
+        rxcui = c.get("rxcui")
+        if not rxcui:
+            continue
+        name = c.get("name") or (_get(f"rxcui/{rxcui}/properties.json", {})
+                                 .get("properties") or {}).get("name", "")
+        if similar(term, name):
+            return rxcui
     return None
 
 
+def similar(a: str, b: str, cutoff: float = 0.8) -> bool:
+    """True if two drug names are nearly the same, or one is the start of the other
+    (e.g. "ATORVASTATIN" vs "ATORVASTATIN CALCIUM 20 MG ORAL TABLET")."""
+    a, b = clean_drug_string(a), clean_drug_string(b)
+    if not a or not b:
+        return False
+    if b.startswith(a + " ") or a.startswith(b + " "):
+        return True
+    return difflib.SequenceMatcher(None, a, b).ratio() >= cutoff
+
+
 def ingredients_for(rxcui: str) -> list[str]:
-    """Walk from any RxNorm concept (brand, pill, etc.) to its ingredient(s)."""
+    """Walk from any RxNorm concept (brand, pill, etc.) to its ingredient(s).
+
+    If the concept already IS an ingredient (term type "IN"), return its own name:
+    RxNav doesn't list a concept as "related" to itself, so asking for related
+    ingredients of an ingredient comes back empty.
+    """
+    props = _get(f"rxcui/{rxcui}/properties.json", {}).get("properties") or {}
+    if props.get("tty") == "IN" and props.get("name"):
+        return [props["name"].upper()]
     data = _get(f"rxcui/{rxcui}/related.json", {"tty": "IN"})
     names = []
     for group in data.get("relatedGroup", {}).get("conceptGroup", []) or []:
@@ -167,6 +195,17 @@ def top_drug_strings(con, n: int) -> list[tuple[str, int]]:
 # ---------------------------------------------------------------------------
 # Cache: read what we already looked up, append new results
 # ---------------------------------------------------------------------------
+def check_rxnav() -> None:
+    """Quick live check before a long run: an ingredient name and a brand name must both match."""
+    for term, want in [("ATORVASTATIN", "ATORVASTATIN"), ("LIPITOR", "ATORVASTATIN")]:
+        got = lookup(term)[0]
+        status = "ok" if want in got else "FAILED"
+        print(f"  RxNav check: {term!r} -> {got!r} [{status}]")
+        if status == "FAILED":
+            raise RuntimeError("RxNav lookups aren't working. Check your internet connection, "
+                               "and send the output above.")
+
+
 def load_cache() -> dict[str, tuple[str, str]]:
     if not config.RXNORM_CACHE.exists():
         return {}
@@ -182,9 +221,12 @@ def main():
     con.close()
 
     total_rows = sum(n for _, n in strings)
+    check_rxnav()                                # stop early if lookups don't work at all
     cache = load_cache()
-    todo = [s for s, _ in strings if s not in cache]
-    print(f"{len(strings):,} drug strings, {len(todo):,} not looked up yet")
+    # Look up strings we've never tried, AND retry ones that failed before (blank ingredient).
+    # New results are appended to the cache file; when it's read, later rows win.
+    todo = [s for s, _ in strings if not cache.get(s, ("", ""))[0]]
+    print(f"{len(strings):,} drug strings, {len(todo):,} to look up (new or previously unmatched)")
 
     # Append to the cache as we go, so a crash loses at most one lookup.
     new_file = not config.RXNORM_CACHE.exists()
@@ -194,7 +236,11 @@ def main():
         if new_file:
             w.writerow(["drug_string", "ingredient", "rxcui"])
         for i, s in enumerate(todo, 1):
-            ing, rxcui = lookup(s)
+            try:
+                ing, rxcui = lookup(s)
+            except Exception as e:               # one odd answer from RxNav shouldn't stop the run
+                print(f"    {s!r}: lookup error ({e}), skipped")
+                ing, rxcui = "", ""
             cache[s] = (ing, rxcui)
             w.writerow([s, ing, rxcui])
             time.sleep(0.06)                     # stay under RxNav's rate limit
