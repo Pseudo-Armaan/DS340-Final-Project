@@ -1,0 +1,135 @@
+Downloading FAERS quarters...
+  2012Q4: already have it, skipping
+  2013Q1: already have it, skipping
+  2013Q2: already have it, skipping
+  2013Q3: already have it, skipping
+  2013Q4: already have it, skipping
+  2014Q1: already have it, skipping
+  2014Q2: already have it, skipping
+  2014Q3: already have it, skipping
+  2014Q4: already have it, skipping
+  2015Q1: downloaded
+  2015Q2: downloaded
+  2015Q3: downloaded
+  2015Q4: downloaded
+  2016Q1: downloaded
+  2016Q2: downloaded
+  2016Q3: downloaded
+  2016Q4: downloaded
+  2017Q1: downloaded
+  2017Q2: downloaded
+  2017Q3: downloaded
+  2017Q4: downloaded
+  2018Q1: downloaded
+  2018Q2: downloaded
+  2018Q3: downloaded
+  2018Q4: downloaded
+  2019Q1: downloaded
+  2019Q2: downloaded
+  2019Q3: downloaded
+  2019Q4: downloaded
+  2020Q1: downloaded
+  2020Q2: downloaded
+  2020Q3: downloaded
+  2020Q4: downloaded
+  2021Q1: downloaded
+  2021Q2: downloaded
+  2021Q3: downloaded
+  2021Q4: downloaded
+  2022Q1: downloaded
+  2022Q2: downloaded
+  2022Q3: downloaded
+  2022Q4: downloaded
+  2023Q1: downloaded
+  2023Q2: downloaded
+  2023Q3: downloaded
+  2023Q4: downloaded
+Loading into DuckDB...
+  demo_raw: 16,479,432 rows from 45 quarters
+  drug_raw: 65,728,323 rows from 45 quarters
+  reac_raw: 52,082,231 rows from 45 quarters
+  outc_raw: 12,166,795 rows from 45 quarters
+  dele_raw: 44,513 rows from 9 quarters
+Done -> data/faers.duckdb
+
+=== rxnorm ===
+  RxNav check: 'ATORVASTATIN' -> 'ATORVASTATIN' [ok]
+  RxNav check: 'LIPITOR' -> 'ATORVASTATIN' [ok]
+20,000 drug strings, 18,389 to look up (new or previously unmatched)
+  500/18,389
+  1,000/18,389
+  1,500/18,389
+  2,000/18,389
+  2,500/18,389
+  3,000/18,389
+  3,500/18,389
+  4,000/18,389
+  4,500/18,389
+  5,000/18,389
+  5,500/18,389
+  6,000/18,389
+  6,500/18,389
+  7,000/18,389
+  7,500/18,389
+  8,000/18,389
+  8,500/18,389
+  9,000/18,389
+  9,500/18,389
+  10,000/18,389
+  10,500/18,389
+  11,000/18,389
+  11,500/18,389
+  12,000/18,389
+  12,500/18,389
+  13,000/18,389
+  13,500/18,389
+  14,000/18,389
+  14,500/18,389
+  15,000/18,389
+  15,500/18,389
+  16,000/18,389
+  16,500/18,389
+  17,000/18,389
+  17,500/18,389
+  18,000/18,389
+Matched 98.2% of suspect-drug rows (among the top 20,000 strings)
+
+=== clean ===
+Building drug map...
+  drug_map: 26,287 of 61,023 raw strings matched to 5,632 ingredients
+Building case versions...
+  version_valid: 16,478,353 usable versions of 14,375,662 cases
+Building case drugs...
+Building case side effects...
+MedDRA files not found: running at PT level only.
+  case_event_level [PT]: 51,897,399 rows
+Done.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/Users/ariyachang/DS340-Final-Project/src/run_milestone.py", line 65, in <module>
+    main()
+  File "/Users/ariyachang/DS340-Final-Project/src/run_milestone.py", line 61, in main
+    run(s)
+  File "/Users/ariyachang/DS340-Final-Project/src/run_milestone.py", line 42, in run
+    main()
+  File "/Users/ariyachang/DS340-Final-Project/src/pair_counts.py", line 170, in main
+    build(con)
+  File "/Users/ariyachang/DS340-Final-Project/src/pair_counts.py", line 128, in build
+    _monthly(con, "pair_month",
+  File "/Users/ariyachang/DS340-Final-Project/src/pair_counts.py", line 46, in _monthly
+    con.execute(f"""
+_duckdb.OutOfMemoryException: Out of Memory Error: failed to pin block of size 256.0 KiB (6.3 GiB/6.3 GiB used)
+
+Possible solutions:
+* Reducing the number of threads (SET threads=X)
+* Disabling insertion-order preservation (SET preserve_insertion_order=false)
+* Increasing the memory limit (SET memory_limit='...GB')
+
+See also https://duckdb.org/docs/current/guides/performance/how_to_tune_workloads
+
+=== counts ===
+Counting cases per month...
+  total_month: 135 rows
+  drug_month: 584,469 rows
+  event_month: 2,387,206 rows

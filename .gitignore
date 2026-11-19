@@ -236,3 +236,4 @@ data/prac/
 data/meddra/
 results/milestone/
 __pycache__/
+data/duckdb_tmp/

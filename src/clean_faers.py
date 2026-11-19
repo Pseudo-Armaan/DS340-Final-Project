@@ -199,7 +199,12 @@ def build_case_events(con, meddra: dict[str, pd.DataFrame]) -> list[str]:
 
 
 def main():
+    from src.pair_counts import setup
     con = duckdb.connect(str(config.DB_PATH))
+    setup(con)                                    # same memory settings as the counts step
+    # The count tables depend on these tables, so delete them: counts must be rebuilt after a clean.
+    for t in ("total_month", "drug_month", "event_month", "pair_month", "pair_month_full"):
+        con.execute(f"DROP TABLE IF EXISTS {t}")
     print("Building drug map...")
     build_drug_map(con)
     print("Building case versions...")

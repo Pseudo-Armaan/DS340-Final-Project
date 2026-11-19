@@ -54,6 +54,13 @@ HORIZON_MONTHS = 12          # "will it happen in the next 12 months?"
 TOP_N_DRUG_STRINGS = 20000   # map the most common raw drug strings to RxNorm
 MIN_PAIR_CASES = 3           # a pair with < 3 cases ever can never become a signal
 
+# DuckDB memory settings. On an 8 GB laptop, DuckDB's default (80% of RAM) can run out
+# when counting drug + side effect pairs. These keep it smaller and let it spill to disk.
+DUCKDB_MEMORY_LIMIT = "4GB"
+DUCKDB_THREADS = 4
+DUCKDB_TEMP_DIR = DATA / "duckdb_tmp"       # spill files; safe to delete after a run
+PAIR_BUCKETS = 16                         # count pairs for 1/16 of the drugs at a time
+
 # Which drug roles count. PS = primary suspect, SS = secondary suspect.
 # Concomitant (C) drugs are usually bystanders, so we leave them out.
 SUSPECT_ROLES = ("PS", "SS")
