@@ -1,0 +1,84 @@
+
+=== clean ===
+Building drug map...
+  drug_map: 26,287 of 61,023 raw strings matched to 5,632 ingredients
+Building case versions...
+  version_valid: 16,478,353 usable versions of 14,375,662 cases
+Building case drugs...
+Building case side effects...
+MedDRA: 27,504 PTs, 91,499 terms, 14,589 PT-SMQ links
+  case_event_level [HLT]: 47,170,416 rows
+  case_event_level [PT]: 51,897,399 rows
+  case_event_level [SMQ]: 24,711,929 rows
+Done.
+
+=== counts ===
+Counting cases per month...
+  total_month: 135 rows
+  drug_month: 584,469 rows
+  event_month: 2,617,221 rows
+  pair_month: 14,199,846 rows
+  pairs: group 1/16 done
+  pair_month: 14,095,906 rows
+  pairs: group 2/16 done
+  pair_month: 13,142,134 rows
+  pairs: group 3/16 done
+  pair_month: 13,119,948 rows
+  pairs: group 4/16 done
+  pair_month: 14,005,940 rows
+  pairs: group 5/16 done
+  pair_month: 13,729,252 rows
+  pairs: group 6/16 done
+  pair_month: 13,690,178 rows
+  pairs: group 7/16 done
+  pair_month: 13,291,773 rows
+  pairs: group 8/16 done
+  pair_month: 13,901,139 rows
+  pairs: group 9/16 done
+  pair_month: 13,308,994 rows
+  pairs: group 10/16 done
+  pair_month: 13,972,992 rows
+  pairs: group 11/16 done
+  pair_month: 12,804,455 rows
+  pairs: group 12/16 done
+  pair_month: 13,922,211 rows
+  pairs: group 13/16 done
+  pair_month: 13,680,064 rows
+  pairs: group 14/16 done
+  pair_month: 13,226,556 rows
+  pairs: group 15/16 done
+  pair_month: 13,855,274 rows
+  pairs: group 16/16 done
+  pair_month_full [HLT]: 63,894,107 rows, 654,302 pairs
+  pair_month_full [PT]: 132,484,728 rows, 1,434,188 pairs
+  pair_month_full [SMQ]: 21,567,827 rows, 214,760 pairs
+
+=== answers ===
+MedDRA: 27,504 PTs, 91,499 terms, 14,589 PT-SMQ links
+  SrLC: 1,526 unique drug pages listed in 8 CSV files
+  1,526 of 1,526 drug pages saved and ready to read
+Extracting FDA label changes...
+    100/1,526 drug pages read (173 LLM calls so far)
+    200/1,526 drug pages read (344 LLM calls so far)
+    300/1,526 drug pages read (547 LLM calls so far)
+    400/1,526 drug pages read (771 LLM calls so far)
+    500/1,526 drug pages read (1,045 LLM calls so far)
+    600/1,526 drug pages read (1,307 LLM calls so far)
+    700/1,526 drug pages read (1,621 LLM calls so far)
+    800/1,526 drug pages read (1,896 LLM calls so far)
+    900/1,526 drug pages read (2,215 LLM calls so far)
+    1,000/1,526 drug pages read (2,566 LLM calls so far)
+    1,100/1,526 drug pages read (2,983 LLM calls so far)
+    1,200/1,526 drug pages read (3,387 LLM calls so far)
+    1,300/1,526 drug pages read (3,853 LLM calls so far)
+    1,400/1,526 drug pages read (4,259 LLM calls so far)
+    1,500/1,526 drug pages read (4,709 LLM calls so far)
+  FDA: 6,438 new side effects extracted from 1,526 pages (4,859 LLM calls; 0 pages used the fallback)
+Extracting EMA signal decisions...
+  EMA: 513 signal label updates extracted from 118 documents
+LLM: 0 API calls, 5,026 answers from the cache, 0 input + 0 output tokens, about $0.00 this run
+Matching drugs and side effects...
+regulator  extracted  drug_matched  side_effect_matched  fuzzy_matches  positives_PT  positives_HLT  positives_SMQ
+      EMA        513      0.945419             0.914230              3           423            411            435
+      FDA       6438      0.921249             0.972352             81          4849           4251           3244
+Saved answer_key.csv, answer_key_levels.csv, handcheck_sample.csv
