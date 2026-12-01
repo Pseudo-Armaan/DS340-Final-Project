@@ -69,7 +69,10 @@ LEVELS_FILE = config.DATA / "answer_key_levels.csv"
 
 DEFAULT_TARGETS = ["y_label_ANY", "y_label_FDA"]
 SCORES = ["model", "prr_lo", "ror_lo"]                 # what gets compared
-PRECISION_TARGETS = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]     # points on the lead-vs-precision curve
+# Points on the lead-vs-precision curve. On real FAERS, label changes are so rare (base rate
+# ~0.05%) that no baseline ever reaches 50% precision, so the curve has to start low.
+PRECISION_TARGETS = [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5]
+HEADLINE_PRECISION = 0.05    # the precision used for the headline table and the example plots
 NEG_RATE = 0.01          # share of negative rows kept for training (positives: all kept)
 MIN_ROW_CASES = config.MIN_PAIR_CASES                  # see "Leakage guard" above
 CAL_BINS = 10
@@ -387,6 +390,8 @@ def plot_lead_vs_precision(lead_sum: pd.DataFrame, path) -> None:
             ax.grid(alpha=0.3)
             ax.legend()
     fig.suptitle("Model vs. baselines: cutoffs picked on calib years, judged on test years")
+    for ax in axes.ravel():
+        ax.set_xscale("log")
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -424,12 +429,12 @@ def plot_importance(imp: pd.DataFrame, path) -> pd.DataFrame:
 
 
 def plot_examples(res: dict, lead_rows: pd.DataFrame, out_dir, n: int = 3) -> list[str]:
-    """Label changes where the model warned earliest relative to prr_lo, at 50% target precision."""
+    """Label changes where the model warned earliest relative to prr_lo, at the headline precision."""
     h, lr = res["history"], lead_rows
     if h.empty or lr.empty:
         return []
     t = "y_label_ANY" if "y_label_ANY" in set(h["target"]) else h["target"].iloc[0]
-    cuts = lr[(lr["target"] == t) & (lr["target_precision"] == 0.5)].set_index(["test_year", "score"])["cutoff"]
+    cuts = lr[(lr["target"] == t) & (lr["target_precision"] == HEADLINE_PRECISION)].set_index(["test_year", "score"])["cutoff"]
     h = h[h["target"] == t]
     rows = []
     for (ing, ev, lm, yr), g in h.groupby(["ingredient", "event", "label_month", "test_year"]):
@@ -447,13 +452,13 @@ def plot_examples(res: dict, lead_rows: pd.DataFrame, out_dir, n: int = 3) -> li
         ax1.plot(g["month"], g["model"], color="C0", lw=2, label="model probability")
         c = cuts.get((yr, "model"))
         if c is not None and pd.notna(c):
-            ax1.axhline(c, color="C0", ls=":", label="model cutoff (50% precision)")
+            ax1.axhline(c, color="C0", ls=":", label=f"model cutoff ({HEADLINE_PRECISION:.0%} precision)")
         ax1.set_ylabel("Model probability")
         ax2 = ax1.twinx()
         ax2.plot(g["month"], g["prr_lo"], color="C1", lw=1.5, ls="--", label="PRR lower bound")
         c = cuts.get((yr, "prr_lo"))
         if c is not None and pd.notna(c):
-            ax2.axhline(c, color="C1", ls=":", label="PRR cutoff (50% precision)")
+            ax2.axhline(c, color="C1", ls=":", label=f"PRR cutoff ({HEADLINE_PRECISION:.0%} precision)")
         ax2.set_ylabel("PRR lower bound")
         ax1.axvline(lm, color="red", ls="--", label="label change")
         lines = ax1.get_legend_handles_labels()[0] + ax2.get_legend_handles_labels()[0]
@@ -473,12 +478,12 @@ def write_report(out, res, auprc_sum, lead_sum, imp_sum, examples, sample_info) 
     def md(df, n=60):
         return df.head(n).to_markdown(index=False, floatfmt=".3g") + "\n" if df is not None and len(df) \
             else "_no rows_\n"
-    head = lead_sum[lead_sum["target_precision"] == 0.5] if len(lead_sum) else lead_sum
+    head = lead_sum[lead_sum["target_precision"] == HEADLINE_PRECISION] if len(lead_sum) else lead_sum
     lines = [
         "# Main model: gradient boosted trees vs. PRR/ROR\n",
         f"Training sample: {sample_info}\n",
         "## Ranking quality on test years (mean over 2018-2022)\n", md(auprc_sum),
-        "## Lead time at 50% target precision (cutoff picked on calib year)\n", md(head),
+        f"## Lead time at {HEADLINE_PRECISION:.0%} target precision (cutoff picked on calib year)\n", md(head),
         "## Lead time vs. precision\n", "![lead vs precision](lead_vs_precision.png)\n",
         md(lead_sum),
         "## Calibration\n", "![calibration](calibration.png)\n",
