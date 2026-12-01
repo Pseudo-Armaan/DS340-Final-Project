@@ -10,3 +10,4 @@ pypdf
 requests
 scikit-learn
 tabulate
+lightgbm
