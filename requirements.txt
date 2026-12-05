@@ -1,3 +1,12 @@
+anthropic
 duckdb
-requests
+duckdb>=1.0
+matplotlib
+numpy
+openpyxl
 pandas
+pandas>=2.0
+pypdf
+requests
+scikit-learn
+tabulate

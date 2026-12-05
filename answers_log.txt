@@ -1,0 +1,30 @@
+
+=== answers ===
+MedDRA files not found: running at PT level only.
+  SrLC: 1,526 unique drug pages listed in 8 CSV files
+  1,526 of 1,526 drug pages saved and ready to read
+Extracting FDA label changes...
+    100/1,526 drug pages read (173 LLM calls so far)
+    200/1,526 drug pages read (344 LLM calls so far)
+    300/1,526 drug pages read (547 LLM calls so far)
+    400/1,526 drug pages read (771 LLM calls so far)
+    500/1,526 drug pages read (1,045 LLM calls so far)
+    600/1,526 drug pages read (1,307 LLM calls so far)
+    700/1,526 drug pages read (1,621 LLM calls so far)
+    800/1,526 drug pages read (1,896 LLM calls so far)
+    900/1,526 drug pages read (2,215 LLM calls so far)
+    1,000/1,526 drug pages read (2,566 LLM calls so far)
+    1,100/1,526 drug pages read (2,983 LLM calls so far)
+    1,200/1,526 drug pages read (3,387 LLM calls so far)
+    1,300/1,526 drug pages read (3,853 LLM calls so far)
+    1,400/1,526 drug pages read (4,259 LLM calls so far)
+    1,500/1,526 drug pages read (4,709 LLM calls so far)
+  FDA: 6,438 new side effects extracted from 1,526 pages (4,859 LLM calls; 0 pages used the fallback)
+Extracting EMA signal decisions...
+  EMA: 513 signal label updates extracted from 118 documents
+LLM: 750 API calls, 4,276 answers from the cache, 1,041,202 input + 359,892 output tokens, about $2.84 this run
+Matching drugs and side effects...
+regulator  extracted  drug_matched  side_effect_matched  fuzzy_matches  positives_PT  positives_HLT  positives_SMQ
+      EMA        513      0.945419             0.890838             15           412              0              0
+      FDA       6438      0.921249             0.931500             92          4675              0              0
+Saved answer_key.csv, answer_key_levels.csv, handcheck_sample.csv

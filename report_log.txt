@@ -1,0 +1,49 @@
+
+=== report ===
+Level PT: 77,335,649 rows for 795 drugs, in 27 groups
+  group 1/27 done
+  group 2/27 done
+  group 3/27 done
+  group 4/27 done
+  group 5/27 done
+  group 6/27 done
+  group 7/27 done
+  group 8/27 done
+  group 9/27 done
+  group 10/27 done
+  group 11/27 done
+  group 12/27 done
+  group 13/27 done
+  group 14/27 done
+  group 15/27 done
+  group 16/27 done
+  group 17/27 done
+  group 18/27 done
+  group 19/27 done
+  group 20/27 done
+  group 21/27 done
+  group 22/27 done
+  group 23/27 done
+  group 24/27 done
+  group 25/27 done
+  group 26/27 done
+  group 27/27 done
+Level HLT: 33,127,667 rows for 795 drugs, in 12 groups
+  group 1/12 done
+  group 2/12 done
+  group 3/12 done
+  group 4/12 done
+  group 5/12 done
+  group 6/12 done
+  group 7/12 done
+  group 8/12 done
+  group 9/12 done
+  group 10/12 done
+  group 11/12 done
+  group 12/12 done
+Level SMQ: 9,811,253 rows for 793 drugs, in 4 groups
+  group 1/4 done
+  group 2/4 done
+  group 3/4 done
+  group 4/4 done
+Milestone report written to /Users/ariyachang/DS340-Final-Project/results/milestone

@@ -1,0 +1,37 @@
+
+=== counts ===
+Counting cases per month...
+  total_month, drug_month, event_month: already built, reusing them
+  pair_month: 9,007,380 rows
+  pairs: group 1/16 done
+  pair_month: 8,636,403 rows
+  pairs: group 2/16 done
+  pair_month: 7,886,967 rows
+  pairs: group 3/16 done
+  pair_month: 7,879,475 rows
+  pairs: group 4/16 done
+  pair_month: 8,700,407 rows
+  pairs: group 5/16 done
+  pair_month: 8,191,374 rows
+  pairs: group 6/16 done
+  pair_month: 8,361,923 rows
+  pairs: group 7/16 done
+  pair_month: 7,944,656 rows
+  pairs: group 8/16 done
+  pair_month: 8,666,539 rows
+  pairs: group 9/16 done
+  pair_month: 7,952,131 rows
+  pairs: group 10/16 done
+  pair_month: 8,375,573 rows
+  pairs: group 11/16 done
+  pair_month: 7,909,503 rows
+  pairs: group 12/16 done
+  pair_month: 8,372,498 rows
+  pairs: group 13/16 done
+  pair_month: 8,434,352 rows
+  pairs: group 14/16 done
+  pair_month: 7,816,964 rows
+  pairs: group 15/16 done
+  pair_month: 8,348,583 rows
+  pairs: group 16/16 done
+  pair_month_full [PT]: 132,484,728 rows, 1,434,188 pairs
