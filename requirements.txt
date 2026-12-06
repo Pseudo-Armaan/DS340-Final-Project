@@ -11,3 +11,5 @@ requests
 scikit-learn
 tabulate
 lightgbm
+torch
+pytest
