@@ -33,7 +33,7 @@ config.SRLC_DIR = TMP / "srlc"
 from src.answer_key_ema import extract_ema, meeting_end_date  # noqa: E402
 from src.answer_key_fda import changes_to_read, chunk_in_range, extract_fda  # noqa: E402
 from src.srlc_pages import html_to_text, parse_changes, read_srlc_list  # noqa: E402
-from src.evaluate_baselines import alarm_onsets, lead_times  # noqa: E402
+from src.evaluate_baselines import alarm_onsets, lead_times, sustained_lead  # noqa: E402
 from src.handcheck import make_sample  # noqa: E402
 from src.llm_extract import LLM, parse_json_list  # noqa: E402
 from src.milestone_report import plot_example, plot_sweep, run_level, write_readme  # noqa: E402
@@ -353,6 +353,18 @@ def test_targets_and_warnings():
     assert onset.sum() == 1 and lab.loc[onset, "month"].item() == pd.Timestamp("2016-03-01")
     lt = lead_times(lab, lab["signal"], key)
     assert lt["lead"].item() == 3                                    # Mar 2016 -> Jun 2016
+
+    # Sustained lead: an old warning that switched off does not count; a gap ends the run.
+    def lead_of(on_gaps):
+        fl = pd.DataFrame({"ingredient": "D", "level": "PT", "event": "E",
+                           "label_month": pd.Timestamp("2020-01-01"),
+                           "month": [pd.Timestamp("2020-01-01") - pd.DateOffset(months=g) for g in on_gaps]})
+        out = sustained_lead(fl)["lead"]
+        return out.item() if len(out) else None
+    assert lead_of([1, 2, 3, 5, 6, 40]) == 3          # run 1..3, broken at 4
+    assert lead_of([4, 5, 6]) == 6                    # last warning 4 months before -> caught
+    assert lead_of([13, 14, 50]) is None              # nothing on in the last 12 months -> missed
+    assert lead_of(list(range(1, 80))) == 60          # capped at the lookback
     print("targets and warnings ok")
 
 

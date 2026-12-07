@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from src import config
-from src.evaluate_baselines import KEYS, RANK_SCORES, alarm_onsets, lead_times
+from src.evaluate_baselines import KEYS, RANK_SCORES, alarm_onsets, lead_times, sustained_lead
 from src.signals import add_disproportionality, prr_rule, ror_rule
 from src.splits import describe_splits, rolling_splits
 from src.targets import add_label_targets, add_signal_target, label_targets, months_between
@@ -236,9 +236,7 @@ class LevelAccumulator:
                 if cut is not None:
                     ev = ev_all[ev_all["label_month"].dt.year == year]
                     flagged = hist_df[hist_df["prr_lo"] >= cut].merge(ev, on=KEYS + ["label_month"])
-                    gap = months_between(flagged["label_month"], flagged["month"])
-                    first = flagged.assign(lead=gap).groupby(KEYS + ["label_month"])["lead"].max()
-                    lt = ev.merge(first.rename("lead").reset_index(), on=KEYS + ["label_month"], how="left")
+                    lt = ev.merge(sustained_lead(flagged), on=KEYS + ["label_month"], how="left")
                     lo = int(np.searchsorted([_bin_lower_edge(b) for b in range(N_BINS)], cut))
                     test_prec = (h_te[1][lo:].sum() / h_te[:, lo:].sum()
                                  if h_te is not None and h_te[:, lo:].sum() else np.nan)

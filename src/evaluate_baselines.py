@@ -8,8 +8,9 @@ Three kinds of results, all saved for the milestone:
 
 2. Fixed-rule sweep (lead time vs. false alarms), for each regulator:
    for each PRR / ROR cutoff, treat "rule is on" as a warning and measure
-     - catch rate:   share of label changes warned about in the 60 months before
-     - median lead:  months between the first warning and the label change
+     - catch rate:   share of label changes with a warning on in the 12 months before
+     - median lead:  sustained lead, the unbroken warning run reaching back from the
+                     last warning before the change (capped at 60 months)
      - false alarms per drug per year: warnings that are NOT followed by a label
        change within 12 months
    These rules learn nothing, so they can be run over all years at once.
@@ -72,17 +73,35 @@ def alarm_onsets(df: pd.DataFrame, flag: pd.Series) -> pd.Series:
     return onset.reindex(df.index)
 
 
+def sustained_lead(flagged: pd.DataFrame) -> pd.DataFrame:
+    """Sustained lead time per label change, from the months a warning was on.
+
+    flagged: one row per (ingredient, level, event, label_month, month) where the warning is on.
+    A label change is caught if the warning is on in at least one of the HORIZON months before
+    it. The lead is then the length of the unbroken run of "on" months that reaches back from
+    that latest warning (a month that is off, or missing from the table, ends the run), capped
+    at LEAD_LOOKBACK_MONTHS. Returns KEYS + label_month + lead, caught label changes only.
+    """
+    ek = KEYS + ["label_month"]
+    gap = months_between(flagged["label_month"], flagged["month"])
+    m = flagged.loc[(gap >= 1) & (gap <= config.LEAD_LOOKBACK_MONTHS), ek].assign(gap=gap)
+    if m.empty:
+        return flagged[ek].iloc[0:0].assign(lead=pd.Series(dtype=float))
+    m = m.drop_duplicates().sort_values(ek + ["gap"])
+    g = m.groupby(ek, sort=False)["gap"]
+    run = (g.diff() != 1).groupby([m[k] for k in ek], sort=False).cumsum()   # 1 = run nearest the label
+    first = m[(run == 1) & (g.transform("min") <= config.HORIZON_MONTHS)]
+    return first.groupby(ek, as_index=False)["gap"].max().rename(columns={"gap": "lead"})
+
+
 def lead_times(df: pd.DataFrame, flag: pd.Series, events: pd.DataFrame) -> pd.DataFrame:
-    """For each label change: months between the first warning (within the lookback) and the change.
+    """For each label change: sustained lead time (see sustained_lead) and whether it was caught.
 
     events: ingredient, level, event, label_month. Events with no FAERS rows count as missed.
     """
     flagged = df.loc[flag.values, KEYS + ["month"]]
     ev = events[KEYS + ["label_month"]].drop_duplicates()
-    m = ev.merge(flagged, on=KEYS, how="left")
-    gap = months_between(m["label_month"], m["month"])
-    m = m[(gap >= 1) & (gap <= config.LEAD_LOOKBACK_MONTHS)].assign(lead=gap)
-    first = m.groupby(KEYS + ["label_month"], as_index=False)["lead"].max()   # earliest warning
+    first = sustained_lead(ev.merge(flagged, on=KEYS))
     out = ev.merge(first, on=KEYS + ["label_month"], how="left")
     out["caught"] = out["lead"].notna()
     return out

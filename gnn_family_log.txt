@@ -1,0 +1,14 @@
+MedDRA: 27,504 PTs, 91,499 terms, 14,589 PT-SMQ links
+  RxClass ATC lookups: 821 ingredients
+Graph: 821 drugs (426 in SIDER, 669 with an ATC class), 15,355 PTs
+  note: 1,588 of 5,272 answer-key PT label changes were already in SIDER (2015)
+    year 2013: 66,231 drug-PT edges (0 from labels), 15,548 class/hierarchy edges
+    year 2018: 66,811 drug-PT edges (966 from labels), 15,548 class/hierarchy edges
+    year 2019: 67,776 drug-PT edges (2,341 from labels), 15,548 class/hierarchy edges
+    year 2020: 68,455 drug-PT edges (3,263 from labels), 15,548 class/hierarchy edges
+    year 2021: 68,833 drug-PT edges (3,864 from labels), 15,548 class/hierarchy edges
+    year 2022: 69,174 drug-PT edges (4,299 from labels), 15,548 class/hierarchy edges
+    year 2023: 69,446 drug-PT edges (4,726 from labels), 15,548 class/hierarchy edges
+  wrote /Users/ariyachang/DS340-Final-Project/data/gnn_family_PT.npz: 821 drugs x 15355 events x 11 years
+  wrote /Users/ariyachang/DS340-Final-Project/data/gnn_family_HLT.npz: 821 drugs x 1491 events x 11 years
+  wrote /Users/ariyachang/DS340-Final-Project/data/gnn_family_SMQ.npz: 821 drugs x 191 events x 11 years

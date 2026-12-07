@@ -1,0 +1,163 @@
+Level HLT: 33,127,667 rows for 795 drugs, 12 groups
+Models: gbm, gbm_no_gnn, hazard, lstm, lstm_nopre; family score: yes
+Pass 1: building the training sample...
+  pass 1: group 1 done (30,063 rows kept)
+  pass 1: group 2 done (29,909 rows kept)
+  pass 1: group 3 done (29,799 rows kept)
+  pass 1: group 4 done (29,163 rows kept)
+  pass 1: group 5 done (29,754 rows kept)
+  pass 1: group 6 done (29,467 rows kept)
+  pass 1: group 7 done (28,526 rows kept)
+  pass 1: group 8 done (29,128 rows kept)
+  pass 1: group 9 done (30,246 rows kept)
+  pass 1: group 10 done (30,258 rows kept)
+  pass 1: group 11 done (30,719 rows kept)
+  pass 1: group 12 done (4,806 rows kept)
+  y_label_ANY: 37,964 positive rows in the training sample
+  y_label_FDA: 35,227 positive rows in the training sample
+  y_label_EMA: 3,211 positive rows in the training sample
+Training one model of each kind per target and test year...
+  lstm pretraining 2018: 47,457 y_signal rows, 28,900 positives
+  lstm pretraining 2019: 74,780 y_signal rows, 44,119 positives
+  lstm pretraining 2020: 104,757 y_signal rows, 60,096 positives
+  lstm pretraining 2021: 136,469 y_signal rows, 76,236 positives
+  lstm pretraining 2022: 168,766 y_signal rows, 91,778 positives
+  y_label_ANY 2018: fit 10,383 positive rows, calib 2,647 positive rows
+  y_label_ANY 2018 gbm: fit on 10,383 positives, 21 trees
+  y_label_ANY 2018 gbm_no_gnn: fit on 10,383 positives, 13 trees
+  y_label_ANY 2018 hazard: fit on 10,383 positives, 527,656 periods, 1 trees
+  y_label_ANY 2018 lstm: fit on 10,383 positives, GRU (pretrained on y_signal)
+  y_label_ANY 2018 lstm_nopre: fit on 10,383 positives, GRU
+  y_label_ANY 2019: fit 16,547 positive rows, calib 1,512 positive rows
+  y_label_ANY 2019 gbm: fit on 16,547 positives, 50 trees
+  y_label_ANY 2019 gbm_no_gnn: fit on 16,547 positives, 26 trees
+  y_label_ANY 2019 hazard: fit on 16,547 positives, 792,039 periods, 3 trees
+  y_label_ANY 2019 lstm: fit on 16,547 positives, GRU (pretrained on y_signal)
+  y_label_ANY 2019 lstm_nopre: fit on 16,547 positives, GRU
+  y_label_ANY 2020: fit 21,133 positive rows, calib 1,335 positive rows
+  y_label_ANY 2020 gbm: fit on 21,133 positives, 20 trees
+  y_label_ANY 2020 gbm_no_gnn: fit on 21,133 positives, 109 trees
+  y_label_ANY 2020 hazard: fit on 21,133 positives, 1,072,042 periods, 75 trees
+  y_label_ANY 2020 lstm: fit on 21,133 positives, GRU (pretrained on y_signal)
+  y_label_ANY 2020 lstm_nopre: fit on 21,133 positives, GRU
+  y_label_ANY 2021: fit 24,835 positive rows, calib 566 positive rows
+  y_label_ANY 2021 gbm: fit on 24,835 positives, 70 trees
+  y_label_ANY 2021 gbm_no_gnn: fit on 24,835 positives, 102 trees
+  y_label_ANY 2021 hazard: fit on 24,835 positives, 1,369,761 periods, 102 trees
+  y_label_ANY 2021 lstm: fit on 24,835 positives, GRU (pretrained on y_signal)
+  y_label_ANY 2021 lstm_nopre: fit on 24,835 positives, GRU
+  y_label_ANY 2022: fit 28,123 positive rows, calib 477 positive rows
+  y_label_ANY 2022 gbm: fit on 28,123 positives, 265 trees
+  y_label_ANY 2022 gbm_no_gnn: fit on 28,123 positives, 145 trees
+  y_label_ANY 2022 hazard: fit on 28,123 positives, 1,686,071 periods, 270 trees
+  y_label_ANY 2022 lstm: fit on 28,123 positives, GRU (pretrained on y_signal)
+  y_label_ANY 2022 lstm_nopre: fit on 28,123 positives, GRU
+  y_label_FDA 2018: fit 9,912 positive rows, calib 2,544 positive rows
+  y_label_FDA 2018 gbm: fit on 9,912 positives, 22 trees
+  y_label_FDA 2018 gbm_no_gnn: fit on 9,912 positives, 11 trees
+  y_label_FDA 2018 hazard: fit on 9,912 positives, 423,963 periods, 1 trees
+  y_label_FDA 2018 lstm: fit on 9,912 positives, GRU (pretrained on y_signal)
+  y_label_FDA 2018 lstm_nopre: fit on 9,912 positives, GRU
+  y_label_FDA 2019: fit 15,721 positive rows, calib 1,367 positive rows
+  y_label_FDA 2019 gbm: fit on 15,721 positives, 36 trees
+  y_label_FDA 2019 gbm_no_gnn: fit on 15,721 positives, 17 trees
+  y_label_FDA 2019 hazard: fit on 15,721 positives, 631,574 periods, 9 trees
+  y_label_FDA 2019 lstm: fit on 15,721 positives, GRU (pretrained on y_signal)
+  y_label_FDA 2019 lstm_nopre: fit on 15,721 positives, GRU
+  y_label_FDA 2020: fit 19,900 positive rows, calib 1,190 positive rows
+  y_label_FDA 2020 gbm: fit on 19,900 positives, 127 trees
+  y_label_FDA 2020 gbm_no_gnn: fit on 19,900 positives, 109 trees
+  y_label_FDA 2020 hazard: fit on 19,900 positives, 851,999 periods, 77 trees
+  y_label_FDA 2020 lstm: fit on 19,900 positives, GRU (pretrained on y_signal)
+  y_label_FDA 2020 lstm_nopre: fit on 19,900 positives, GRU
+  y_label_FDA 2021: fit 23,205 positive rows, calib 498 positive rows
+  y_label_FDA 2021 gbm: fit on 23,205 positives, 157 trees
+  y_label_FDA 2021 gbm_no_gnn: fit on 23,205 positives, 83 trees
+  y_label_FDA 2021 hazard: fit on 23,205 positives, 1,082,636 periods, 64 trees
+  y_label_FDA 2021 lstm: fit on 23,205 positives, GRU (pretrained on y_signal)
+  y_label_FDA 2021 lstm_nopre: fit on 23,205 positives, GRU
+  y_label_FDA 2022: fit 26,159 positive rows, calib 342 positive rows
+  y_label_FDA 2022 gbm: fit on 26,159 positives, 87 trees
+  y_label_FDA 2022 gbm_no_gnn: fit on 26,159 positives, 75 trees
+  y_label_FDA 2022 hazard: fit on 26,159 positives, 1,329,096 periods, 58 trees
+  y_label_FDA 2022 lstm: fit on 26,159 positives, GRU (pretrained on y_signal)
+  y_label_FDA 2022 lstm_nopre: fit on 26,159 positives, GRU
+  y_label_EMA 2018: fit 501 positive rows, calib 103 positive rows
+  y_label_EMA 2018 gbm: fit on 501 positives, 84 trees
+  y_label_EMA 2018 gbm_no_gnn: fit on 501 positives, 33 trees
+  y_label_EMA 2018 hazard: fit on 501 positives, 224,436 periods, 52 trees
+  y_label_EMA 2018 lstm: fit on 501 positives, GRU (pretrained on y_signal)
+  y_label_EMA 2018 lstm_nopre: fit on 501 positives, GRU
+  y_label_EMA 2019: fit 927 positive rows, calib 152 positive rows
+  y_label_EMA 2019 gbm: fit on 927 positives, 14 trees
+  y_label_EMA 2019 gbm_no_gnn: fit on 927 positives, 14 trees
+  y_label_EMA 2019 hazard: fit on 927 positives, 341,756 periods, 7 trees
+  y_label_EMA 2019 lstm: fit on 927 positives, GRU (pretrained on y_signal)
+  y_label_EMA 2019 lstm_nopre: fit on 927 positives, GRU
+  y_label_EMA 2020: fit 1,436 positive rows, calib 158 positive rows
+  y_label_EMA 2020 gbm: fit on 1,436 positives, 9 trees
+  y_label_EMA 2020 gbm_no_gnn: fit on 1,436 positives, 16 trees
+  y_label_EMA 2020 hazard: fit on 1,436 positives, 467,062 periods, 88 trees
+  y_label_EMA 2020 lstm: fit on 1,436 positives, GRU (pretrained on y_signal)
+  y_label_EMA 2020 lstm_nopre: fit on 1,436 positives, GRU
+  y_label_EMA 2021: fit 1,889 positive rows, calib 75 positive rows
+  y_label_EMA 2021 gbm: fit on 1,889 positives, 49 trees
+  y_label_EMA 2021 gbm_no_gnn: fit on 1,889 positives, 40 trees
+  y_label_EMA 2021 hazard: fit on 1,889 positives, 605,704 periods, 12 trees
+  y_label_EMA 2021 lstm: fit on 1,889 positives, GRU (pretrained on y_signal)
+  y_label_EMA 2021 lstm_nopre: fit on 1,889 positives, GRU
+  y_label_EMA 2022: fit 2,297 positive rows, calib 152 positive rows
+  y_label_EMA 2022 gbm: fit on 2,297 positives, 63 trees
+  y_label_EMA 2022 gbm_no_gnn: fit on 2,297 positives, 63 trees
+  y_label_EMA 2022 hazard: fit on 2,297 positives, 750,167 periods, 26 trees
+  y_label_EMA 2022 lstm: fit on 2,297 positives, GRU (pretrained on y_signal)
+  y_label_EMA 2022 lstm_nopre: fit on 2,297 positives, GRU
+Pass 2: scoring calib years (to pick the cutoffs)...
+  pass 2: group 1 done
+  pass 2: group 2 done
+  pass 2: group 3 done
+  pass 2: group 4 done
+  pass 2: group 5 done
+  pass 2: group 6 done
+  pass 2: group 7 done
+  pass 2: group 8 done
+  pass 2: group 9 done
+  pass 2: group 10 done
+  pass 2: group 11 done
+  pass 2: group 12 done
+Pass 3: scoring test years with the calib cutoffs...
+  pass 3: group 1 done
+  pass 3: group 2 done
+  pass 3: group 3 done
+  pass 3: group 4 done
+  pass 3: group 5 done
+  pass 3: group 6 done
+  pass 3: group 7 done
+  pass 3: group 8 done
+  pass 3: group 9 done
+  pass 3: group 10 done
+  pass 3: group 11 done
+  pass 3: group 12 done
+     target      score    auprc  precision_at_100  base_rate
+y_label_ANY        gbm 0.004948             0.002   0.001297
+y_label_ANY gbm_no_gnn 0.004525             0.014   0.001297
+y_label_ANY     hazard 0.004277             0.010   0.001297
+y_label_ANY       lstm 0.004956             0.000   0.001297
+y_label_ANY lstm_nopre 0.005291             0.000   0.001297
+y_label_ANY     prr_lo 0.002420             0.000   0.001297
+y_label_ANY     ror_lo 0.002450             0.000   0.001297
+y_label_EMA        gbm 0.000859             0.000   0.000318
+y_label_EMA gbm_no_gnn 0.001209             0.008   0.000318
+y_label_EMA     hazard 0.000909             0.000   0.000318
+y_label_EMA       lstm 0.000465             0.000   0.000318
+y_label_EMA lstm_nopre 0.000464             0.000   0.000318
+y_label_EMA     prr_lo 0.000727             0.000   0.000318
+y_label_EMA     ror_lo 0.000736             0.000   0.000318
+y_label_FDA        gbm 0.005910             0.008   0.001532
+y_label_FDA gbm_no_gnn 0.005187             0.006   0.001532
+y_label_FDA     hazard 0.004989             0.004   0.001532
+y_label_FDA       lstm 0.005962             0.000   0.001532
+y_label_FDA lstm_nopre 0.006233             0.000   0.001532
+y_label_FDA     prr_lo 0.002877             0.000   0.001532
+y_label_FDA     ror_lo 0.002918             0.002   0.001532
+Model report written to /Users/ariyachang/DS340-Final-Project/results/model/HLT
