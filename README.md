@@ -193,13 +193,13 @@ Each results folder has its own `README.md` summarizing its numbers.
 
 ## Important things to know
 
-- **No peeking at the future.** Every count, feature and test only uses information available at that point in time. Models are always trained on earlier years and tested on a later year they've never seen.
-- **The answer key isn't perfect.** In our hand-check of 200 rows, the drug and side-effect names were almost always right (97–98%). Whether a warning was truly *new* was right 78% of the time. Also, about 30% of the label changes we found already appear in an older side-effect database (SIDER), so some may not be genuinely new.
-- **Scores are for ranking, not probabilities.** A model score of 0.8 does **not** mean an 80% chance. The scores are useful for ordering pairs from most to least likely, but they are not calibrated.
-- **Europe has few examples.** The EMA results are based on far fewer label changes than the FDA results, so treat them with caution.
+- Every count, feature and test only uses information available at that point in time. Models are always trained on earlier years and tested on a later year they've never seen.
+- In our hand-check of 200 rows, the drug and side-effect names were almost always right (97–98%). Whether a warning was truly *new* was right 78% of the time. Also, about 30% of the label changes we found already appear in an older side-effect database (SIDER), so some may not be genuinely new.
+- A model score of 0.8 does **not** mean an 80% chance. The scores are useful for ordering pairs from most to least likely, but they are not calibrated.
+- The EMA results are based on far fewer label changes than the FDA results, so treat them with caution.
 
 ---
 
 ## Use of AI tools
 
-An AI language model (GPT, via the OpenAI API) was used to read regulator documents and build the answer key. Claude was used to help write and check code, explain methods, draw diagrams, review the answer key, and edit the paper. We reviewed all code, results and text ourselves.
+An AI language model (GPT, via the OpenAI API) was used to read regulator documents and build the answer key. Claude was used to help write and check code, explain methods, draw diagrams, review the answer key, and edit the paper. Claude was also used to help write this README. We reviewed all code, results and text ourselves.
